@@ -1,0 +1,2857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FleetTrack GPS — Live Tipper Tracking & Replay</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { background: #0b1120; color: #f1f5f9; margin: 0; overflow-x: hidden; }
+    .glass { background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(148, 163, 184, 0.16); backdrop-filter: blur(10px); }
+    .card { background: #111827; border: 1px solid #1f2937; border-radius: 14px; }
+    .btn-amber { background: #f59e0b; color: #0b1120; font-weight: 700; transition: background 0.15s; }
+    .btn-amber:hover { background: #fbbf24; }
+    .btn-dark { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; transition: background 0.15s; }
+    .btn-dark:hover { background: #334155; }
+    .leaflet-container { background: #0f172a; font-family: 'Inter', sans-serif; }
+    .pulse-dot { animation: pulseRing 1.5s infinite; }
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); }
+      70% { box-shadow: 0 0 0 12px rgba(34, 197, 94, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+    }
+    .alarm-flash { animation: alarmPulse 1s infinite; }
+    @keyframes alarmPulse {
+      0%, 100% { background: #7f1d1d; border-color: #ef4444; }
+      50% { background: #b91c1c; border-color: #fca5a5; }
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+    input[type="range"] { accent-color: #f59e0b; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast-box" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[9999] hidden px-4 py-2.5 rounded-xl bg-slate-900 border border-amber-500/40 text-sm text-amber-100 shadow-2xl flex items-center gap-2 max-w-[92vw]">
+    <i data-lucide="info" class="w-4 h-4 text-amber-400 shrink-0"></i>
+    <span id="toast-text"></span>
+  </div>
+
+  <!-- IDLE ALARM BANNER -->
+  <div id="alarm-banner" class="hidden fixed top-0 left-0 right-0 z-[9998] alarm-flash border-b-2 px-4 py-2.5 shadow-2xl">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 text-white font-semibold text-sm">
+        <i data-lucide="bell-ring" class="w-5 h-5 text-yellow-300 animate-bounce shrink-0"></i>
+        <span id="alarm-banner-text">Idle Alert!</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-mute-alarm" class="px-3 py-1 rounded-lg bg-black/40 hover:bg-black/60 text-xs font-semibold text-white">Mute Sound</button>
+        <button id="btn-dismiss-alarm" class="px-3 py-1 rounded-lg bg-white text-red-900 hover:bg-red-100 text-xs font-bold">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTIFICATION TURNED OFF WARNING BANNER -->
+  <div id="notif-warning-banner" class="hidden bg-amber-950/95 border-b border-amber-500/60 px-4 py-2 text-xs text-amber-100">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="bell-off" class="w-4 h-4 text-amber-400 shrink-0"></i>
+        <span id="notif-warning-text"><strong>Notifications are turned off!</strong> You may miss live GPS and &gt;10 min idle stop alerts. Please enable Notifications in your browser/phone settings.</span>
+      </div>
+      <button id="btn-enable-notif-banner" class="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px]">Enable Notifications</button>
+    </div>
+  </div>
+
+  <!-- 1. LOGIN SCREEN -->
+  <div id="login-screen" class="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_#1e293b_0%,_#0b1120_70%)]">
+    <div class="card w-full max-w-md p-7 shadow-2xl border-slate-800">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-11 h-11 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+          <i data-lucide="truck" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-extrabold text-white tracking-tight">FleetTrack GPS</h1>
+          <p class="text-xs text-slate-400">Live Tipper Route, Idle Alarm &amp; Replay System</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1 p-1 bg-slate-900 rounded-xl border border-slate-800 mb-4 text-xs font-semibold">
+        <button type="button" id="tab-login-admin" class="py-1.5 rounded-lg bg-amber-500 text-slate-950">Admin / Approved</button>
+        <button type="button" id="tab-login-otp" class="py-1.5 rounded-lg text-slate-300 hover:bg-slate-800">User Email OTP</button>
+      </div>
+
+      <!-- EMAIL OTP REQUEST FORM (Sends 6-digit OTP to Owner Email) -->
+      <div id="otp-login-panel" class="hidden space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1 uppercase tracking-wider">Your Name</label>
+          <input id="otp-user-name" type="text" placeholder="Enter your name"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1 uppercase tracking-wider">Your Email / Mobile</label>
+          <input id="otp-user-contact" type="text" placeholder="e.g. driver@email.com"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-sm" />
+        </div>
+        <label class="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer bg-slate-900/70 border border-slate-800 rounded-lg p-2.5">
+          <input id="otp-data-consent" type="checkbox" checked class="accent-amber-500 mt-0.5 shrink-0" />
+          <span>I allow GPS, Storage &amp; Alert permissions on my phone. My data stays saved on my own phone.</span>
+        </label>
+        <button type="button" id="btn-request-otp" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm">
+          Send OTP to Owner Email
+        </button>
+
+        <div id="otp-verify-box" class="hidden space-y-2.5 pt-2 border-t border-slate-800">
+          <p id="otp-status-msg" class="text-[11px] text-emerald-300 bg-emerald-950/40 border border-emerald-800/60 rounded-lg px-3 py-2"></p>
+          <input id="otp-code-input" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit OTP from owner"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-amber-500/60 text-center text-lg font-mono tracking-widest text-amber-300 focus:outline-none" />
+          <button type="button" id="btn-verify-otp" class="w-full py-2.5 rounded-xl btn-amber text-sm">
+            Verify OTP &amp; Open App
+          </button>
+        </div>
+        <div id="otp-error" class="hidden text-xs text-red-400 bg-red-950/50 border border-red-800/60 rounded-lg px-3 py-2"></div>
+      </div>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="login-user" class="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">Authorized Email / Username</label>
+          <input id="login-user" type="text" required autocomplete="username" placeholder="Enter email or username (No OTP)"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-sm" />
+        </div>
+        <div>
+          <label for="login-pass" class="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wider">Password</label>
+          <input id="login-pass" type="password" required autocomplete="current-password" placeholder="Enter password"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 text-sm" />
+        </div>
+        <div id="login-error" class="hidden text-xs text-red-400 bg-red-950/50 border border-red-800/60 rounded-lg px-3 py-2"></div>
+        <button type="submit" class="w-full py-2.5 rounded-xl btn-amber text-sm flex items-center justify-center gap-2">
+          <i data-lucide="log-in" class="w-4 h-4"></i>
+          Sign In to Dashboard
+        </button>
+      </form>
+
+      <div class="mt-5 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>Default Admin: <strong class="text-slate-200">admin</strong> / <strong class="text-slate-200">admin123</strong></span>
+        <span class="text-emerald-400/90 font-semibold">Owner Email OTP Ready</span>
+      </div>
+      <p id="login-owner-note" class="mt-2 text-[11px] text-center text-slate-500">Access controlled by the app owner. Data stays on each user's phone.</p>
+    </div>
+  </div>
+
+  <!-- 2. DRIVER LIVE GPS SHARE VIEW (?mode=driver) -->
+  <div id="driver-screen" class="hidden min-h-screen flex flex-col bg-[#0b1120] p-4">
+    <div class="max-w-md w-full mx-auto flex-1 flex flex-col justify-center gap-4">
+      <div class="card p-6 border-slate-800 shadow-2xl">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+              <i data-lucide="navigation" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-base font-bold text-white">Driver Live GPS Share</h2>
+              <p class="text-xs text-slate-400">Grant GPS permission to start tracking</p>
+            </div>
+          </div>
+          <span id="driver-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300">STANDBY</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 mb-5">
+          <div class="rounded-xl bg-slate-900 border border-slate-800 p-3">
+            <div class="text-[11px] uppercase text-slate-400 font-semibold">Contract</div>
+            <div id="drv-contract" class="text-base font-bold text-amber-400 mt-0.5 truncate">—</div>
+          </div>
+          <div class="rounded-xl bg-slate-900 border border-slate-800 p-3">
+            <div class="text-[11px] uppercase text-slate-400 font-semibold">Tipper No.</div>
+            <div id="drv-tipper" class="text-base font-bold text-white mt-0.5 truncate">—</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 mb-5 text-center">
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Accuracy</div>
+            <div id="drv-acc" class="text-sm font-bold text-sky-400 mt-0.5">— m</div>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Speed</div>
+            <div id="drv-speed" class="text-sm font-bold text-emerald-400 mt-0.5">0.0 km/h</div>
+          </div>
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5">
+            <div class="text-[10px] text-slate-400 uppercase font-semibold">Distance</div>
+            <div id="drv-dist" class="text-sm font-bold text-amber-300 mt-0.5">0.00 km</div>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 px-3 py-2 text-[11px] text-slate-300 space-y-1 mb-5">
+          <div class="flex justify-between"><span>Coordinates:</span><span id="drv-coords" class="font-mono text-slate-200">Waiting for GPS...</span></div>
+          <div class="flex justify-between"><span>Points Sent:</span><span id="drv-points" class="font-mono text-emerald-400">0</span></div>
+          <div class="flex justify-between"><span>Sync Mode:</span><span id="drv-sync-mode" class="text-amber-300">Local + Broadcast</span></div>
+          <div class="flex justify-between"><span>Last Update:</span><span id="drv-last" class="font-mono text-slate-400">—</span></div>
+          <div class="flex justify-between"><span>Share Time Left:</span><span id="drv-time-left" class="font-mono font-bold text-emerald-300">18h 00m</span></div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 mb-4 text-center text-[10px]">
+          <div class="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-1">
+            <div class="text-slate-400">GPS</div>
+            <div id="drv-perm-gps" class="font-bold text-amber-300">Check</div>
+          </div>
+          <div class="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-1">
+            <div class="text-slate-400">Storage</div>
+            <div id="drv-perm-store" class="font-bold text-amber-300">Check</div>
+          </div>
+          <div class="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-1">
+            <div class="text-slate-400">Alerts</div>
+            <div id="drv-perm-notif" class="font-bold text-amber-300">Check</div>
+          </div>
+        </div>
+
+        <div id="drv-notif-off-msg" class="hidden mb-3 text-[11px] text-amber-200 bg-amber-950/60 border border-amber-600/60 rounded-xl px-3 py-2">
+          <strong>Notifications are turned off!</strong> Please enable notifications in phone browser settings to receive tracking status &amp; stop alerts.
+        </div>
+
+        <div id="drv-error" class="hidden mb-4 text-xs text-red-300 bg-red-950/60 border border-red-800/70 rounded-xl px-3 py-2"></div>
+
+        <button id="btn-drv-start" class="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 transition">
+          <i data-lucide="locate-fixed" class="w-5 h-5"></i>
+          Allow GPS &amp; Share Live Location
+        </button>
+        <button id="btn-drv-stop" class="hidden w-full py-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm flex items-center justify-center gap-2 transition">
+          <i data-lucide="square" class="w-4 h-4"></i>
+          Stop Sharing Location
+        </button>
+
+        <div class="mt-4 text-center">
+          <button id="btn-drv-back" class="text-xs text-slate-400 hover:text-amber-400 underline">Return to Admin Dashboard</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. MAIN ADMIN DASHBOARD -->
+  <div id="app-screen" class="hidden flex-1 flex flex-col">
+    <!-- TOP BAR -->
+    <header class="glass sticky top-0 z-40 px-3 sm:px-5 py-2.5">
+      <div class="max-w-7xl mx-auto flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+            <i data-lucide="truck" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-sm sm:text-base font-extrabold text-white truncate">FleetTrack GPS</h1>
+            <div class="flex items-center gap-2 text-[11px] text-slate-400">
+              <span id="sync-status-dot" class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>
+              <span id="sync-status-label" class="truncate">Local Mode (Add Firebase in Settings for multi-phone)</span>
+            </div>
+          </div>
+        </div>
+
+        <nav class="hidden md:flex items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+          <button data-tab="fleet" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"><i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>Fleet &amp; Map</button>
+          <button data-tab="replay" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"><i data-lucide="play-circle" class="w-3.5 h-3.5"></i>Route Replay</button>
+          <button data-tab="report" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"><i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>Summary Report</button>
+          <button data-tab="settings" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"><i data-lucide="settings" class="w-3.5 h-3.5"></i>Settings</button>
+        </nav>
+
+        <div class="flex items-center gap-2">
+          <button id="btn-logout" class="btn-dark px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Logout</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- MOBILE NAV -->
+      <nav class="flex md:hidden items-center gap-1 mt-2 overflow-x-auto pb-0.5">
+        <button data-tab="fleet" class="tab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold">Fleet &amp; Map</button>
+        <button data-tab="replay" class="tab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold">Replay</button>
+        <button data-tab="report" class="tab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold">Report</button>
+        <button data-tab="settings" class="tab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold">Settings</button>
+      </nav>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 space-y-4">
+
+      <!-- KPI STRIP -->
+      <section class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div class="card p-3.5">
+          <div class="text-[11px] uppercase font-semibold text-slate-400">Active Tippers</div>
+          <div class="flex items-baseline justify-between mt-1">
+            <span id="kpi-tippers" class="text-xl font-extrabold text-white">0</span>
+            <span id="kpi-idle-alerts" class="text-[11px] font-semibold text-emerald-400">0 Idle Alerts</span>
+          </div>
+        </div>
+        <div class="card p-3.5">
+          <div class="text-[11px] uppercase font-semibold text-slate-400">Total Fleet KM</div>
+          <div class="flex items-baseline justify-between mt-1">
+            <span id="kpi-km" class="text-xl font-extrabold text-amber-400">0.00</span>
+            <span class="text-[11px] text-slate-400">km</span>
+          </div>
+        </div>
+        <div class="card p-3.5">
+          <div class="text-[11px] uppercase font-semibold text-slate-400">Total Hauling Time</div>
+          <div class="flex items-baseline justify-between mt-1">
+            <span id="kpi-hauling" class="text-xl font-extrabold text-emerald-400">00:00:00</span>
+            <span class="text-[11px] text-slate-400">active</span>
+          </div>
+        </div>
+        <div class="card p-3.5">
+          <div class="text-[11px] uppercase font-semibold text-slate-400">Total Idle Time</div>
+          <div class="flex items-baseline justify-between mt-1">
+            <span id="kpi-idle" class="text-xl font-extrabold text-red-400">00:00:00</span>
+            <span id="kpi-thresh-label" class="text-[11px] text-slate-400">&ge;10m auto</span>
+          </div>
+        </div>
+        <div class="card p-3.5">
+          <div class="text-[11px] uppercase font-semibold text-slate-400">Avg Fleet Speed</div>
+          <div class="flex items-baseline justify-between mt-1">
+            <span id="kpi-speed" class="text-xl font-extrabold text-sky-400">0.0</span>
+            <span class="text-[11px] text-slate-400">km/h</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: FLEET & LIVE MAP -->
+      <section id="tab-fleet" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- LEFT COLUMN: ADD CONTRACT/TIPPER & LIST -->
+        <div class="lg:col-span-4 space-y-4">
+          <div class="card p-4">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2 mb-3">
+              <i data-lucide="plus-circle" class="w-4 h-4 text-amber-400"></i>
+              Add Contract &amp; Tipper
+            </h2>
+            <form id="add-tipper-form" class="space-y-2.5">
+              <div>
+                <label for="inp-contract" class="block text-[11px] font-semibold text-slate-400 mb-1 uppercase">Contract Name</label>
+                <input id="inp-contract" type="text" list="contract-datalist" required placeholder="e.g. Contract A"
+                  class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+                <datalist id="contract-datalist"></datalist>
+              </div>
+              <div>
+                <label for="inp-tipper" class="block text-[11px] font-semibold text-slate-400 mb-1 uppercase">Tipper No.</label>
+                <input id="inp-tipper" type="text" required placeholder="e.g. AP39-XX-1234"
+                  class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+              </div>
+              <button type="submit" class="w-full py-2.5 rounded-lg btn-amber text-xs font-bold flex items-center justify-center gap-1.5">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                Add Tipper to Fleet
+              </button>
+            </form>
+            <div id="contract-filter-chips" class="flex flex-wrap gap-1.5 mt-3"></div>
+          </div>
+
+          <div class="card p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="list" class="w-4 h-4 text-sky-400"></i>
+                Tippers (<span id="fleet-count">0</span>)
+              </h2>
+              <button id="btn-clear-all" class="text-[11px] text-slate-400 hover:text-red-400">Clear All</button>
+            </div>
+            <div id="tipper-list" class="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+              <div class="text-center py-8 text-xs text-slate-500">
+                No tippers added yet.<br />Enter a Contract Name and Tipper No. above to begin.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: LIVE MAP & SELECTED TIPPER DETAILS -->
+        <div class="lg:col-span-8 space-y-4">
+          <div class="card overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <h2 id="live-map-title" class="text-sm font-bold text-white truncate">Live Tracking Map</h2>
+                  <span id="selected-status-pill" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold"></span>
+                </div>
+                <p id="live-map-subtitle" class="text-[11px] text-slate-400">Select or add a tipper to view route, send driver GPS link, or track live</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-toggle-all-live" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white">All Tippers Live: ON</button>
+                <button data-layer="imagery" class="map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500 text-slate-950">Satellite</button>
+                <button data-layer="street" class="map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold btn-dark">Street</button>
+                <button data-layer="topo" class="map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold btn-dark">Terrain</button>
+              </div>
+            </div>
+
+            <!-- SOURCE / DESTINATION / DRAW GEOFENCE CIRCLE BAR -->
+            <div class="px-4 py-2.5 bg-slate-900/90 border-b border-slate-800 space-y-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="btn-mode-source" class="geo-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold btn-dark">📍 Set Source</button>
+                <button id="btn-mode-dest" class="geo-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold btn-dark">🏁 Set Destination</button>
+                <button id="btn-mode-circle" class="geo-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold btn-dark">⭕ Draw Circle</button>
+                <button id="btn-clear-geo" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-red-400 ml-auto">Clear Zone</button>
+              </div>
+              <div id="geo-hint" class="hidden text-[11px] text-amber-300 bg-amber-950/50 border border-amber-700/50 rounded-lg px-2.5 py-1"></div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                <input id="inp-source-name" type="text" placeholder="Source Name (tap map)" class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white placeholder-slate-500" />
+                <input id="inp-dest-name" type="text" placeholder="Destination Name (tap map)" class="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white placeholder-slate-500" />
+                <div class="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1">
+                  <span class="text-slate-400 shrink-0">Radius:</span>
+                  <input id="inp-geo-radius" type="range" min="100" max="5000" step="50" value="1500" class="flex-1" />
+                  <span id="geo-radius-val" class="font-bold text-amber-400 w-12 text-right">1500m</span>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span id="geo-summary">Circle: Not set • Source: — • Dest: —</span>
+                <span id="geo-zone-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold"></span>
+              </div>
+            </div>
+
+            <div id="live-map" class="w-full" style="height: 360px;"></div>
+
+            <!-- SELECTED TIPPER ACTION BAR -->
+            <div id="selected-metrics-bar" class="p-4 border-t border-slate-800 space-y-3">
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                <div class="rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+                  <div class="text-[10px] uppercase text-slate-400">Distance</div>
+                  <div id="sel-dist" class="text-sm font-bold text-amber-400">0.00 km</div>
+                </div>
+                <div class="rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+                  <div class="text-[10px] uppercase text-slate-400">Avg Speed</div>
+                  <div id="sel-speed" class="text-sm font-bold text-sky-400">0.0 km/h</div>
+                </div>
+                <div class="rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+                  <div class="text-[10px] uppercase text-slate-400">Hauling Time</div>
+                  <div id="sel-hauling" class="text-sm font-bold text-emerald-400">00:00:00</div>
+                </div>
+                <div class="rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+                  <div class="text-[10px] uppercase text-slate-400">Idle Time</div>
+                  <div id="sel-idle" class="text-sm font-bold text-red-400">00:00:00</div>
+                </div>
+                <div class="rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+                  <div class="text-[10px] uppercase text-slate-400">Total KM</div>
+                  <div id="sel-total-km" class="text-sm font-bold text-white">0.00 km</div>
+                </div>
+                <div class="rounded-lg bg-slate-900 border border-slate-800 p-2.5">
+                  <div class="text-[10px] uppercase text-slate-400">Total Time</div>
+                  <div id="sel-total-time" class="text-sm font-bold text-slate-200">00:00:00</div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-share-link" class="px-3.5 py-2 rounded-lg btn-amber text-xs font-bold flex items-center gap-1.5">
+                  <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                  Create &amp; Send GPS Link
+                </button>
+                <button id="btn-track-my-gps" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5">
+                  <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i>
+                  Track Using This Phone
+                </button>
+                <button id="btn-stop-my-gps" class="hidden px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold flex items-center gap-1.5">
+                  <i data-lucide="square" class="w-3.5 h-3.5"></i>
+                  Stop GPS
+                </button>
+                <button id="btn-go-replay" class="px-3 py-2 rounded-lg btn-dark text-xs font-semibold flex items-center gap-1.5">
+                  <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                  Route Replay
+                </button>
+                <button id="btn-sel-kml" class="px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5">
+                  <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                  Download KML
+                </button>
+                <button id="btn-simulate" class="px-3 py-2 rounded-lg btn-dark text-xs font-semibold flex items-center gap-1.5">
+                  <i data-lucide="route" class="w-3.5 h-3.5"></i>
+                  Simulate Test Trip (with &gt;10m Stop)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- IDLE EVENTS LOG -->
+            <div class="card p-4">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2 mb-2.5">
+                <i data-lucide="clock-alert" class="w-4 h-4 text-red-400"></i>
+                Automatic Idle Stop Log (<span id="idle-log-thresh">10</span>+ min)
+              </h3>
+              <div id="idle-log-list" class="text-xs text-slate-400 space-y-1.5 max-h-40 overflow-y-auto">
+                No idle stops recorded yet.
+              </div>
+            </div>
+
+            <!-- GEOFENCE EXIT ALARM LOG -->
+            <div class="card p-4">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2 mb-2.5">
+                <i data-lucide="shield-alert" class="w-4 h-4 text-amber-400"></i>
+                Circle / Geofence Exit Log
+              </h3>
+              <div id="geo-log-list" class="text-xs text-slate-400 space-y-1.5 max-h-40 overflow-y-auto">
+                Draw an operating circle on the map to detect outside movement.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ROUTE REPLAY -->
+      <section id="tab-replay" class="hidden space-y-4">
+        <div class="card overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-white">Route Replay &amp; Verification</h2>
+              <p class="text-[11px] text-slate-400">Confirm the exact haulage route, speed profile, and where each idle stop occurred</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="replay-tipper-select" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-500">
+                <option value="">Select tipper...</option>
+              </select>
+              <label class="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                <input id="replay-follow" type="checkbox" checked class="accent-amber-500" />
+                Follow Map
+              </label>
+            </div>
+          </div>
+
+          <div id="replay-map" class="w-full" style="height: 360px;"></div>
+
+          <div class="p-4 border-t border-slate-800 space-y-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-rep-prev" class="btn-dark px-2.5 py-2 rounded-lg text-xs font-bold"><i data-lucide="skip-back" class="w-4 h-4"></i></button>
+              <button id="btn-rep-play" class="btn-amber px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5"><i data-lucide="play" class="w-4 h-4"></i><span>Play</span></button>
+              <button id="btn-rep-next" class="btn-dark px-2.5 py-2 rounded-lg text-xs font-bold"><i data-lucide="skip-forward" class="w-4 h-4"></i></button>
+              <select id="replay-speed" class="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white">
+                <option value="1">1x</option>
+                <option value="2">2x</option>
+                <option value="5" selected>5x</option>
+                <option value="10">10x</option>
+              </select>
+              <div class="ml-auto flex items-center gap-3 text-xs">
+                <span class="text-slate-400">Frame: <strong id="rep-frame" class="text-white">0 / 0</strong></span>
+                <span class="text-slate-400">Time: <strong id="rep-time" class="text-amber-300">—</strong></span>
+                <span class="text-slate-400">Speed: <strong id="rep-spd" class="text-emerald-400">0.0 km/h</strong></span>
+              </div>
+            </div>
+            <input id="replay-scrubber" type="range" min="0" max="0" value="0" class="w-full cursor-pointer" />
+            <div class="flex items-center gap-4 text-[11px] text-slate-400">
+              <span class="flex items-center gap-1.5"><span class="w-3 h-1 rounded bg-emerald-500 inline-block"></span>Moving Segment</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 h-1 rounded bg-red-500 inline-block"></span>Idle Stop Segment (&ge;<span id="rep-legend-thresh">10</span> min)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-4">
+          <h3 class="text-sm font-bold text-white mb-3">Speed Profile Chart (km/h)</h3>
+          <div class="relative h-64">
+            <canvas id="speed-chart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SUMMARY REPORT -->
+      <section id="tab-report" class="hidden space-y-4">
+        <div class="card p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-sm font-bold text-white">Summary Report</h2>
+              <p class="text-[11px] text-slate-400">Tap any <strong>Tipper No.</strong> for live tracking status. Export CSV or KML, or delete tippers.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-export-kml-all" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>Export All KML
+              </button>
+              <button id="btn-export-csv" class="btn-amber px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>Export CSV
+              </button>
+              <button id="btn-copy-wa" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>Copy WhatsApp Summary
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
+                  <th class="py-2.5 px-3">Contract</th>
+                  <th class="py-2.5 px-3">Tipper No.</th>
+                  <th class="py-2.5 px-3">Total KM</th>
+                  <th class="py-2.5 px-3">Total Time</th>
+                  <th class="py-2.5 px-3">Avg Speed</th>
+                  <th class="py-2.5 px-3">Hauling Time</th>
+                  <th class="py-2.5 px-3">Idle Time</th>
+                  <th class="py-2.5 px-3">Idle Stops</th>
+                  <th class="py-2.5 px-3">GPS Points</th>
+                  <th class="py-2.5 px-3">Status</th>
+                  <th class="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="report-tbody" class="divide-y divide-slate-800/70 text-slate-200">
+                <tr><td colspan="11" class="py-8 text-center text-slate-500">No tipper records yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SETTINGS -->
+      <section id="tab-settings" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="card p-5 space-y-5">
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <i data-lucide="sliders" class="w-4 h-4 text-amber-400"></i>
+            GPS &amp; Idle Alarm Settings
+          </h2>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="set-accuracy" class="font-semibold text-slate-300">GPS Accuracy Filter (meters)</label>
+              <span id="set-accuracy-val" class="font-bold text-amber-400">5 m</span>
+            </div>
+            <input id="set-accuracy" type="range" min="5" max="50" step="5" value="5" class="w-full" />
+            <p class="text-[11px] text-slate-500 mt-1">Only high-accuracy fixes at or below this radius count toward distance calculations. Default: 5m.</p>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="set-idle-min" class="font-semibold text-slate-300">Idle Time Frequency / Alarm Threshold</label>
+              <span id="set-idle-min-val" class="font-bold text-red-400">10 min</span>
+            </div>
+            <input id="set-idle-min" type="range" min="5" max="40" step="1" value="10" class="w-full" />
+            <p class="text-[11px] text-slate-500 mt-1">If a tipper stops longer than this (5–40 min), it is automatically entered into Idle Time and triggers an alarm.</p>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="set-move-spd" class="font-semibold text-slate-300">Minimum Moving Speed Cutoff</label>
+              <span id="set-move-spd-val" class="font-bold text-sky-400">2.0 km/h</span>
+            </div>
+            <input id="set-move-spd" type="range" min="1" max="8" step="0.5" value="2" class="w-full" />
+            <p class="text-[11px] text-slate-500 mt-1">Speeds below this cutoff are treated as stopped while measuring idle duration.</p>
+          </div>
+
+          <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input id="set-alarm-sound" type="checkbox" checked class="accent-amber-500" />
+              Enable audible idle &amp; circle-exit alarm
+            </label>
+            <button id="btn-test-alarm" class="btn-dark px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5">
+              <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>Test Alarm
+            </button>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="set-share-hours" class="font-semibold text-slate-300">GPS Share Link Time Limit (&gt;16 hrs)</label>
+              <span id="set-share-hours-val" class="font-bold text-emerald-400">18 hrs</span>
+            </div>
+            <input id="set-share-hours" type="range" min="16" max="48" step="2" value="18" class="w-full" />
+            <p class="text-[11px] text-slate-500 mt-1">Once sent, drivers can share live GPS for this duration (minimum 16 hours, up to 48 hours).</p>
+          </div>
+
+          <button id="btn-save-settings" class="w-full py-2.5 rounded-lg btn-amber text-xs font-bold">Save GPS &amp; Alarm Settings</button>
+
+          <div class="pt-3 border-t border-slate-800 space-y-2.5">
+            <h3 class="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+              <i data-lucide="shield" class="w-3.5 h-3.5 text-emerald-400"></i>Device Permissions
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <button id="btn-req-gps" class="btn-dark px-2.5 py-2 rounded-lg text-left">
+                <div class="text-[10px] text-slate-400">GPS Location</div>
+                <div id="perm-gps-status" class="font-bold text-amber-300">Check / Allow</div>
+              </button>
+              <button id="btn-req-storage" class="btn-dark px-2.5 py-2 rounded-lg text-left">
+                <div class="text-[10px] text-slate-400">Storage</div>
+                <div id="perm-store-status" class="font-bold text-amber-300">Check / Allow</div>
+              </button>
+              <button id="btn-req-notif" class="btn-dark px-2.5 py-2 rounded-lg text-left">
+                <div class="text-[10px] text-slate-400">Notifications</div>
+                <div id="perm-notif-status" class="font-bold text-amber-300">Check / Allow</div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-4">
+          <div class="card p-5 space-y-3">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="radio" class="w-4 h-4 text-emerald-400"></i>
+              Live Multi-Phone Sync (Firebase)
+            </h2>
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+              Host this HTML file on HTTPS (GitHub Pages / Netlify) and paste your <strong>Public App URL</strong> &amp; free <strong>Firebase Realtime Database URL</strong> below so driver links never show 404.
+            </p>
+            <input id="set-public-url" type="url" placeholder="https://yourname.github.io/fleettrack/"
+              class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+            <input id="set-firebase-url" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com"
+              class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+            <div class="flex gap-2">
+              <button id="btn-save-firebase" class="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Connect Database</button>
+              <button id="btn-clear-firebase" class="btn-dark px-3 py-2 rounded-lg text-xs font-semibold">Disconnect</button>
+            </div>
+            <p id="firebase-status-note" class="text-[11px] text-slate-500">Currently using local browser storage + BroadcastChannel (same-device testing).</p>
+          </div>
+
+          <div class="card p-5 space-y-3">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="shield-check" class="w-4 h-4 text-sky-400"></i>
+              Owner Admin &amp; Authorized Users (No OTP)
+            </h2>
+            <p class="text-[11px] text-slate-400">You are the authorized owner. Add your email and approve Android users by email + password without any OTP.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[10px] uppercase text-slate-400 mb-1">Owner Email</label>
+                <input id="set-owner-email" type="email" placeholder="you@email.com" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+              </div>
+              <div>
+                <label class="block text-[10px] uppercase text-slate-400 mb-1">Admin Username</label>
+                <input id="set-auth-user" type="text" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+              </div>
+              <div>
+                <label class="block text-[10px] uppercase text-slate-400 mb-1">Admin Password</label>
+                <input id="set-auth-pass" type="text" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+              </div>
+            </div>
+            <button id="btn-save-auth" class="btn-dark w-full py-2 rounded-lg text-xs font-semibold">Save Owner Email &amp; Admin Login</button>
+
+            <div class="pt-3 border-t border-slate-800 space-y-2">
+              <div class="text-[11px] font-bold text-emerald-400 uppercase">Email OTP Delivery (Free EmailJS)</div>
+              <p class="text-[10px] text-slate-400">Paste your free EmailJS IDs so user login OTPs are emailed automatically to your Owner Email.</p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input id="set-ejs-service" type="text" placeholder="Service ID" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+                <input id="set-ejs-template" type="text" placeholder="Template ID" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+                <input id="set-ejs-key" type="text" placeholder="Public Key" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+              </div>
+              <button id="btn-save-ejs" class="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Save Email OTP Config</button>
+              <div id="pending-otps-box" class="space-y-1 text-[11px] text-slate-300"></div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800 space-y-2">
+              <div class="text-[11px] font-bold text-amber-400 uppercase">Approve New User (No OTP)</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input id="inp-appr-name" type="text" placeholder="User Name" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+                <input id="inp-appr-email" type="email" placeholder="User Email" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+                <input id="inp-appr-pass" type="text" placeholder="Password" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+              </div>
+              <button id="btn-add-approved-user" class="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold">Approve User Email</button>
+              <div id="approved-users-list" class="space-y-1.5 max-h-36 overflow-y-auto text-xs"></div>
+            </div>
+          </div>
+
+          <div class="card p-5 space-y-3">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <i data-lucide="smartphone" class="w-4 h-4 text-amber-400"></i>
+              Phone Data Management (Local Backup)
+            </h2>
+            <p class="text-[11px] text-slate-400">Each user's contracts, tippers, routes, and settings are saved directly on their own phone. Export a backup anytime or restore on a new phone.</p>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-backup-json" class="flex-1 py-2 rounded-lg btn-amber text-xs font-bold">Download Phone Backup (.json)</button>
+              <label class="flex-1 py-2 rounded-lg btn-dark text-xs font-semibold text-center cursor-pointer">
+                Restore Backup (.json)
+                <input id="inp-restore-json" type="file" accept=".json,application/json" class="hidden" />
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- SHARE GPS LINK MODAL -->
+  <div id="share-modal" class="hidden fixed inset-0 z-[9990] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="card w-full max-w-lg p-5 space-y-4 border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="link" class="w-5 h-5 text-amber-400"></i>
+          <h3 class="text-sm font-bold text-white">Driver Live GPS Share Link</h3>
+        </div>
+        <button id="btn-close-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <p class="text-xs text-slate-300">
+        Send this link to the driver of <strong id="modal-tipper-label" class="text-amber-400">—</strong>. When they open it and tap <strong>Allow GPS</strong>, live coordinates stream into your dashboard.
+      </p>
+
+      <textarea id="modal-share-url" readonly rows="3"
+        class="w-full p-3 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-amber-200 focus:outline-none resize-none"></textarea>
+
+      <div class="flex flex-wrap gap-2">
+        <button id="btn-modal-copy" class="flex-1 py-2.5 rounded-xl btn-amber text-xs font-bold flex items-center justify-center gap-1.5">
+          <i data-lucide="copy" class="w-4 h-4"></i>Copy Link
+        </button>
+        <a id="btn-modal-wa" href="#" target="_blank" rel="noopener noreferrer"
+          class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+          <i data-lucide="message-circle" class="w-4 h-4"></i>Send via WhatsApp
+        </a>
+        <button id="btn-modal-preview" class="w-full py-2 rounded-xl btn-dark text-xs font-semibold flex items-center justify-center gap-1.5">
+          <i data-lucide="smartphone" class="w-4 h-4"></i>Preview Driver Permission Screen Here
+        </button>
+      </div>
+      <p id="modal-sync-warning" class="text-[11px] text-amber-300/90 bg-amber-950/40 border border-amber-800/50 rounded-lg px-3 py-2">
+        Tip: For tracking drivers on separate mobile phones over the internet, host this HTML file on HTTPS (e.g., GitHub Pages) and add your free Firebase Realtime DB URL in Settings.
+      </p>
+    </div>
+  </div>
+
+  <!-- TIPPER LIVE TRACKING STATUS MODAL -->
+  <div id="live-status-modal" class="hidden fixed inset-0 z-[9992] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="card w-full max-w-md p-5 space-y-4 border-slate-700 shadow-2xl">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div id="lsm-contract" class="text-[11px] font-bold text-amber-400 uppercase">—</div>
+          <h3 id="lsm-tipper" class="text-lg font-extrabold text-white">—</h3>
+        </div>
+        <button id="btn-close-lsm" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
+        <span class="text-xs text-slate-400">Live Tracking Status</span>
+        <span id="lsm-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold">—</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase">Current Speed</div>
+          <div id="lsm-speed" class="text-sm font-bold text-emerald-400 mt-0.5">0.0 km/h</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase">Total Distance</div>
+          <div id="lsm-km" class="text-sm font-bold text-amber-400 mt-0.5">0.00 km</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase">Hauling Time</div>
+          <div id="lsm-hauling" class="text-sm font-bold text-emerald-400 mt-0.5">00:00:00</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase">Idle Time</div>
+          <div id="lsm-idle" class="text-sm font-bold text-red-400 mt-0.5">00:00:00</div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400 uppercase">Last Fix / Acc</div>
+          <div id="lsm-last" class="text-sm font-bold text-sky-300 mt-0.5">—</div>
+        </div>
+      </div>
+
+      <div class="bg-slate-900/70 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-300 space-y-1">
+        <div class="flex justify-between"><span>Coordinates:</span><span id="lsm-coords" class="font-mono">—</span></div>
+        <div class="flex justify-between"><span>Total Time:</span><span id="lsm-total-time" class="font-mono">00:00:00</span></div>
+        <div class="flex justify-between"><span>GPS Share Window:</span><span id="lsm-share-win" class="text-emerald-300 font-semibold">18 hrs</span></div>
+        <div id="lsm-notif-row" class="hidden flex justify-between text-amber-300"><span>Driver Alerts:</span><span class="font-bold">Notifications OFF!</span></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-lsm-map" class="btn-amber py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+          <i data-lucide="map" class="w-3.5 h-3.5"></i>Open Live Map
+        </button>
+        <button id="btn-lsm-kml" class="py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+          <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>Download KML
+        </button>
+        <button id="btn-lsm-share" class="btn-dark py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5">
+          <i data-lucide="share-2" class="w-3.5 h-3.5"></i>Share GPS Link
+        </button>
+        <button id="btn-lsm-delete" class="py-2 rounded-xl bg-red-600/90 hover:bg-red-500 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>Delete Tipper
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM MODAL (NO browser confirm()) -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-[9995] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="card w-full max-w-sm p-5 space-y-4 border-slate-700">
+      <h3 id="confirm-title" class="text-sm font-bold text-white">Confirm Action</h3>
+      <p id="confirm-msg" class="text-xs text-slate-300"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirm-cancel" class="btn-dark px-3.5 py-2 rounded-lg text-xs font-semibold">Cancel</button>
+        <button id="confirm-ok" class="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'fleettrack_gps_v1';
+  const ARCGIS_TILES = {
+    imagery: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    street:  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    topo:    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
+  };
+  const DEFAULT_CENTER = [15.48, 78.18]; // Andhra Pradesh region default
+
+  const defaultState = () => ({
+    auth: { user: 'admin', pass: 'admin123', ownerEmail: '' },
+    approvedUsers: [], // [{ name, email, pass, addedAt }]
+    pendingOtps: [],   // [{ name, contact, code, exp }]
+    currentUser: null,
+    loggedIn: false,
+    settings: {
+      accuracyM: 5,
+      idleThresholdMin: 10,
+      moveSpeedKmh: 2,
+      alarmSound: true,
+      shareHours: 18,
+      publicUrl: '',
+      firebaseUrl: '',
+      emailjsServiceId: '',
+      emailjsTemplateId: '',
+      emailjsPublicKey: ''
+    },
+    geofence: {
+      source: null,      // { name, lat, lng }
+      destination: null, // { name, lat, lng }
+      circle: null       // { lat, lng, radiusM }
+    },
+    tippers: [], // { id, contract, tipperNo, points: [{lat,lng,ts,speed,acc}], idleStops: [{start,end,durMs,lat,lng}], totalKm, totalTimeMs, idleMs, avgSpeed, status, lastUpdate }
+    selectedId: null,
+    contractFilter: 'ALL',
+    activeTab: 'fleet',
+    showAllLive: true
+  });
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaultState();
+      const parsed = JSON.parse(raw);
+      const base = defaultState();
+      return {
+        ...base,
+        ...parsed,
+        auth: { ...base.auth, ...(parsed.auth || {}) },
+        approvedUsers: Array.isArray(parsed.approvedUsers) ? parsed.approvedUsers : [],
+        pendingOtps: Array.isArray(parsed.pendingOtps) ? parsed.pendingOtps : [],
+        settings: { ...base.settings, ...(parsed.settings || {}) },
+        geofence: { ...base.geofence, ...(parsed.geofence || {}) },
+        tippers: Array.isArray(parsed.tippers) ? parsed.tippers : []
+      };
+    } catch (e) {
+      return defaultState();
+    }
+  }
+
+  function saveState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  let state = loadState();
+  let liveMap = null, liveTile = null, liveOverlays = [];
+  let replayMap = null, replayTile = null, replayOverlays = [], replayMarker = null;
+  let speedChart = null;
+  let replayTimer = null, replayIdx = 0;
+  let localWatchId = null, driverWatchId = null;
+  let driverTipperCtx = null, driverPointsSent = 0, driverDistKm = 0, driverLastPt = null;
+  let driverExpiryTs = null, driverExpiryTimer = null, wakeLockObj = null, lsmActiveId = null;
+  let mapPickMode = null; // 'source' | 'dest' | 'circle' | null
+  let geoAlarmActiveKey = null;
+  let firebasePollTimer = null;
+  let alarmActiveKey = null, alarmAudioTimer = null, alarmMuted = false;
+  let confirmCallback = null;
+  let bc = null;
+  try { bc = new BroadcastChannel('fleettrack_gps_channel'); } catch (e) {}
+
+  // HELPERS
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function showToast(msg) {
+    const box = $('toast-box');
+    $('toast-text').textContent = msg;
+    box.classList.remove('hidden');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => box.classList.add('hidden'), 3200);
+  }
+
+  function openConfirm(title, msg, cb) {
+    $('confirm-title').textContent = title;
+    $('confirm-msg').textContent = msg;
+    confirmCallback = cb;
+    $('confirm-modal').classList.remove('hidden');
+  }
+
+  function fmtDur(ms) {
+    const s = Math.max(0, Math.floor((ms || 0) / 1000));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    return [h, m, sec].map((n) => String(n).padStart(2, '0')).join(':');
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return '—';
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 +
+              Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+              Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function sanitizeKey(str) {
+    return String(str || '').trim().replace(/[.#$[\]/\s]+/g, '_').toUpperCase();
+  }
+
+  function getFirebaseBase(overrideUrl) {
+    const url = (overrideUrl !== undefined ? overrideUrl : state.settings.firebaseUrl || '').trim().replace(/\/+$/, '');
+    return url.startsWith('https://') ? url : '';
+  }
+
+  // KML EXPORT (Google Earth / GIS compatible)
+  function buildTipperKmlFragment(t) {
+    if (!t || !t.points || t.points.length === 0) return '';
+    const coordsStr = t.points.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)},0`).join(' ');
+    const start = t.points[0];
+    const end = t.points[t.points.length - 1];
+    const idleMarks = (t.idleStops || []).map((s, idx) => `
+    <Placemark>
+      <name>${esc(t.tipperNo)} Idle Stop #${idx + 1} (${fmtDur(s.durMs)})</name>
+      <description>${esc(t.contract)} | ${fmtTime(s.start)} - ${fmtTime(s.end)}</description>
+      <Point><coordinates>${s.lng.toFixed(6)},${s.lat.toFixed(6)},0</coordinates></Point>
+    </Placemark>`).join('');
+
+    return `
+    <Folder>
+      <name>${esc(t.contract)} - ${esc(t.tipperNo)}</name>
+      <Placemark>
+        <name>${esc(t.tipperNo)} Route (${t.totalKm.toFixed(2)} km)</name>
+        <description>Contract: ${esc(t.contract)} | Avg Speed: ${t.avgSpeed.toFixed(1)} km/h | Idle: ${fmtDur(t.idleMs)}</description>
+        <Style><LineStyle><color>ff22c55e</color><width>4</width></LineStyle></Style>
+        <LineString><tessellate>1</tessellate><coordinates>${coordsStr}</coordinates></LineString>
+      </Placemark>
+      <Placemark>
+        <name>${esc(t.tipperNo)} START</name>
+        <Point><coordinates>${start.lng.toFixed(6)},${start.lat.toFixed(6)},0</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>${esc(t.tipperNo)} LATEST (${esc(t.status)})</name>
+        <Point><coordinates>${end.lng.toFixed(6)},${end.lat.toFixed(6)},0</coordinates></Point>
+      </Placemark>${idleMarks}
+    </Folder>`;
+  }
+
+  function downloadKml(tippersList, filename) {
+    const valid = tippersList.filter((t) => t && t.points && t.points.length > 0);
+    if (valid.length === 0) { showToast('No GPS points available to export KML.'); return; }
+    const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>FleetTrack GPS Routes</name>${valid.map(buildTipperKmlFragment).join('')}
+  </Document>
+</kml>`;
+    const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    showToast(`KML downloaded: ${filename}`);
+  }
+
+  // PERMISSIONS CHECK (GPS, STORAGE, NOTIFICATIONS)
+  async function refreshPermissionsUI() {
+    // 1. GPS
+    let gpsTxt = 'Tap to Allow';
+    if (navigator.permissions && navigator.permissions.query) {
+      try {
+        const res = await navigator.permissions.query({ name: 'geolocation' });
+        gpsTxt = res.state === 'granted' ? 'Allowed ✓' : (res.state === 'denied' ? 'Blocked ✕' : 'Ask on Use');
+      } catch (e) {}
+    } else if (!navigator.geolocation) gpsTxt = 'Unsupported';
+
+    // 2. Storage
+    let storeTxt = 'Standard';
+    if (navigator.storage && navigator.storage.persisted) {
+      try {
+        const ok = await navigator.storage.persisted();
+        storeTxt = ok ? 'Persistent ✓' : 'Tap to Allow';
+      } catch (e) {}
+    }
+
+    // 3. Notifications
+    let notifTxt = 'Unsupported';
+    let notifDenied = false;
+    if (typeof Notification !== 'undefined') {
+      if (Notification.permission === 'granted') notifTxt = 'Allowed ✓';
+      else if (Notification.permission === 'denied') { notifTxt = 'Turned OFF ✕'; notifDenied = true; }
+      else notifTxt = 'Tap to Allow';
+    }
+
+    const setEl = (id, text, bad) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = text;
+      el.className = 'font-bold ' + (text.includes('✓') ? 'text-emerald-400' : (bad ? 'text-red-400' : 'text-amber-300'));
+    };
+    setEl('perm-gps-status', gpsTxt, gpsTxt.includes('✕'));
+    setEl('perm-store-status', storeTxt, false);
+    setEl('perm-notif-status', notifTxt, notifDenied);
+    setEl('drv-perm-gps', gpsTxt, gpsTxt.includes('✕'));
+    setEl('drv-perm-store', storeTxt, false);
+    setEl('drv-perm-notif', notifTxt, notifDenied);
+
+    // Show user warning message when notifications are turned off
+    const showWarn = notifDenied;
+    $('notif-warning-banner').classList.toggle('hidden', !showWarn);
+    $('drv-notif-off-msg').classList.toggle('hidden', !showWarn);
+  }
+
+  async function requestNotificationPermission() {
+    if (typeof Notification === 'undefined') { showToast('Browser does not support Notifications.'); return; }
+    try {
+      const res = await Notification.requestPermission();
+      await refreshPermissionsUI();
+      if (res === 'granted') showToast('Notifications enabled!');
+      else if (res === 'denied') showToast('Notifications are turned off — enable in browser/phone settings.');
+    } catch (e) { showToast('Unable to request notification permission.'); }
+  }
+
+  async function requestStoragePermission() {
+    if (navigator.storage && navigator.storage.persist) {
+      try {
+        const granted = await navigator.storage.persist();
+        await refreshPermissionsUI();
+        showToast(granted ? 'Persistent storage granted!' : 'Standard browser storage active (downloads go to Downloads folder).');
+      } catch (e) { showToast('Storage check completed.'); }
+    } else {
+      showToast('Files save directly to your device Downloads folder.');
+    }
+  }
+
+  function requestGpsPermission() {
+    if (!navigator.geolocation) { showToast('GPS not supported on this browser.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      () => { refreshPermissionsUI(); showToast('GPS location permission granted!'); },
+      (err) => { refreshPermissionsUI(); showToast('GPS permission error: ' + err.message); },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  // AUDIO ALARM (Web Audio API)
+  function playBeep() {
+    if (!state.settings.alarmSound || alarmMuted) return;
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.setValueAtTime(620, ctx.currentTime + 0.16);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+    } catch (e) {}
+  }
+
+  function triggerIdleAlarm(tipper, durMs) {
+    const key = tipper.id + '_' + Math.floor(durMs / 60000);
+    if (alarmActiveKey === key) return;
+    alarmActiveKey = key;
+    alarmMuted = false;
+    $('alarm-banner-text').textContent =
+      `IDLE ALARM: ${tipper.contract} | ${tipper.tipperNo} stopped for ${fmtDur(durMs)} (>${state.settings.idleThresholdMin} min)!`;
+    $('alarm-banner').classList.remove('hidden');
+    playBeep();
+    clearInterval(alarmAudioTimer);
+    alarmAudioTimer = setInterval(playBeep, 2500);
+    if (typeof Notification !== 'undefined') {
+      if (Notification.permission === 'granted') {
+        try {
+          new Notification(`IDLE ALARM: ${tipper.tipperNo}`, {
+            body: `${tipper.contract} stopped for ${fmtDur(durMs)} (>${state.settings.idleThresholdMin} min).`
+          });
+        } catch (e) {}
+      } else if (Notification.permission === 'denied') {
+        $('notif-warning-banner').classList.remove('hidden');
+      }
+    }
+  }
+
+  function triggerGeofenceAlarm(tipper, distM, radiusM) {
+    const key = 'GEO_' + tipper.id + '_' + Math.floor(distM / 100);
+    if (geoAlarmActiveKey === key) return;
+    geoAlarmActiveKey = key;
+    alarmMuted = false;
+    $('alarm-banner-text').textContent =
+      `OUTSIDE CIRCLE ALARM: ${tipper.contract} | ${tipper.tipperNo} is ${Math.round(distM)}m from center (limit ${Math.round(radiusM)}m)!`;
+    $('alarm-banner').classList.remove('hidden');
+    playBeep();
+    clearInterval(alarmAudioTimer);
+    alarmAudioTimer = setInterval(playBeep, 2000);
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        new Notification(`OUTSIDE CIRCLE: ${tipper.tipperNo}`, {
+          body: `${tipper.contract} moved ${Math.round(distM)}m outside the ${Math.round(radiusM)}m operating circle.`
+        });
+      } catch (e) {}
+    }
+  }
+
+  function dismissAlarm() {
+    $('alarm-banner').classList.add('hidden');
+    clearInterval(alarmAudioTimer);
+  }
+
+  // RECOMPUTE METRICS & AUTO-IDLE ENTRY
+  function recomputeTipperMetrics(tipper) {
+    const pts = (tipper.points || []).slice().sort((a, b) => a.ts - b.ts);
+    tipper.points = pts;
+    const threshMs = (Number(state.settings.idleThresholdMin) || 10) * 60 * 1000;
+    const moveCut = Number(state.settings.moveSpeedKmh) || 2;
+
+    if (pts.length === 0) {
+      tipper.totalKm = 0; tipper.totalTimeMs = 0; tipper.haulingMs = 0; tipper.idleMs = 0;
+      tipper.avgSpeed = 0; tipper.idleStops = []; tipper.status = 'WAITING';
+      tipper.lastUpdate = null;
+      return;
+    }
+
+    let totalKm = 0;
+    let idleMs = 0;
+    const idleStops = [];
+    let stopStartIdx = null;
+
+    for (let i = 1; i < pts.length; i++) {
+      const prev = pts[i - 1];
+      const curr = pts[i];
+      const dtMs = Math.max(0, curr.ts - prev.ts);
+      const dKm = haversineKm(prev.lat, prev.lng, curr.lat, curr.lng);
+      const spd = (curr.speed !== null && curr.speed !== undefined && !isNaN(curr.speed))
+        ? curr.speed
+        : (dtMs > 0 ? dKm / (dtMs / 3600000) : 0);
+      curr._calcSpd = spd;
+
+      // Ignore tiny stationary jitter
+      if (dKm * 1000 >= Math.max(2, (curr.acc || 5) * 0.4) || spd >= moveCut) {
+        totalKm += dKm;
+      }
+
+      if (spd < moveCut) {
+        if (stopStartIdx === null) stopStartIdx = i - 1;
+      } else {
+        if (stopStartIdx !== null) {
+          const dur = prev.ts - pts[stopStartIdx].ts;
+          if (dur >= threshMs) {
+            idleMs += dur;
+            idleStops.push({
+              start: pts[stopStartIdx].ts,
+              end: prev.ts,
+              durMs: dur,
+              lat: pts[stopStartIdx].lat,
+              lng: pts[stopStartIdx].lng
+            });
+          }
+          stopStartIdx = null;
+        }
+      }
+    }
+
+    let ongoingIdleMs = 0;
+    if (stopStartIdx !== null) {
+      const last = pts[pts.length - 1];
+      const dur = last.ts - pts[stopStartIdx].ts;
+      if (dur >= threshMs) {
+        idleMs += dur;
+        ongoingIdleMs = dur;
+        idleStops.push({
+          start: pts[stopStartIdx].ts,
+          end: last.ts,
+          durMs: dur,
+          lat: pts[stopStartIdx].lat,
+          lng: pts[stopStartIdx].lng,
+          ongoing: true
+        });
+      }
+    }
+
+    const totalTimeMs = Math.max(0, pts[pts.length - 1].ts - pts[0].ts);
+    const haulingMs = Math.max(0, totalTimeMs - idleMs);
+    const movingHours = Math.max(0, haulingMs / 3600000);
+    const totalHours = totalTimeMs / 3600000;
+    tipper.totalKm = totalKm;
+    tipper.totalTimeMs = totalTimeMs;
+    tipper.haulingMs = haulingMs;
+    tipper.idleMs = idleMs;
+    tipper.idleStops = idleStops;
+    tipper.avgSpeed = movingHours > 0.001 ? totalKm / movingHours : (totalHours > 0.001 ? totalKm / totalHours : 0);
+    tipper.lastUpdate = pts[pts.length - 1].ts;
+
+    // Geofence circle check
+    const c = state.geofence && state.geofence.circle;
+    const geoExits = [];
+    if (c && typeof c.lat === 'number' && typeof c.lng === 'number' && c.radiusM > 0) {
+      let wasOutside = false;
+      pts.forEach((p) => {
+        const dM = haversineKm(c.lat, c.lng, p.lat, p.lng) * 1000;
+        p._outside = dM > c.radiusM;
+        p._distFromCenterM = dM;
+        if (p._outside && !wasOutside) {
+          geoExits.push({ ts: p.ts, distM: dM, radiusM: c.radiusM, lat: p.lat, lng: p.lng });
+        }
+        wasOutside = p._outside;
+      });
+      const lastP = pts[pts.length - 1];
+      tipper.outsideCircle = !!lastP._outside;
+      tipper.distFromCenterM = lastP._distFromCenterM || 0;
+      if (tipper.outsideCircle && state.loggedIn) {
+        triggerGeofenceAlarm(tipper, tipper.distFromCenterM, c.radiusM);
+      }
+    } else {
+      tipper.outsideCircle = false;
+      tipper.distFromCenterM = 0;
+    }
+    tipper.geoExits = geoExits;
+
+    const lastSpd = pts[pts.length - 1]._calcSpd || pts[pts.length - 1].speed || 0;
+    if (ongoingIdleMs >= threshMs) {
+      tipper.status = 'IDLE_ALARM';
+      if (state.loggedIn) triggerIdleAlarm(tipper, ongoingIdleMs);
+    } else if (lastSpd >= moveCut) {
+      tipper.status = 'MOVING';
+    } else {
+      tipper.status = 'STOPPED';
+    }
+  }
+
+  function addGpsPointToTipper(tipperId, pt, enforceAccuracy = true) {
+    const t = state.tippers.find((x) => x.id === tipperId);
+    if (!t) return;
+    if (enforceAccuracy && pt.acc && pt.acc > Math.max(state.settings.accuracyM, 100)) return;
+    const exists = t.points.some((p) => p.ts === pt.ts && Math.abs(p.lat - pt.lat) < 1e-6);
+    if (exists) return;
+    t.points.push(pt);
+    recomputeTipperMetrics(t);
+    saveState();
+    renderAll();
+  }
+
+  // MAP INITIALIZATION
+  function initMaps() {
+    if (!liveMap && $('live-map')) {
+      liveMap = L.map('live-map', { zoomControl: true }).setView(DEFAULT_CENTER, 12);
+      liveTile = L.tileLayer(ARCGIS_TILES.imagery, { maxZoom: 19, attribution: 'Esri' }).addTo(liveMap);
+      liveMap.on('click', (e) => {
+        if (!mapPickMode) return;
+        const { lat, lng } = e.latlng;
+        if (mapPickMode === 'source') {
+          const name = $('inp-source-name').value.trim() || 'Source';
+          state.geofence.source = { name, lat, lng };
+          showToast(`Source "${name}" set on map.`);
+        } else if (mapPickMode === 'dest') {
+          const name = $('inp-dest-name').value.trim() || 'Destination';
+          state.geofence.destination = { name, lat, lng };
+          showToast(`Destination "${name}" set on map.`);
+        } else if (mapPickMode === 'circle') {
+          const radiusM = Number($('inp-geo-radius').value) || 1500;
+          state.geofence.circle = { lat, lng, radiusM };
+          showToast(`Operating circle (${radiusM}m) drawn on map!`);
+        }
+        setMapPickMode(null);
+        state.tippers.forEach(recomputeTipperMetrics);
+        saveState();
+        renderAll();
+      });
+    }
+    if (!replayMap && $('replay-map')) {
+      replayMap = L.map('replay-map', { zoomControl: true }).setView(DEFAULT_CENTER, 12);
+      replayTile = L.tileLayer(ARCGIS_TILES.imagery, { maxZoom: 19, attribution: 'Esri' }).addTo(replayMap);
+    }
+  }
+
+  function setMapLayer(type) {
+    const url = ARCGIS_TILES[type] || ARCGIS_TILES.imagery;
+    if (liveMap && liveTile) { liveMap.removeLayer(liveTile); liveTile = L.tileLayer(url, { maxZoom: 19 }).addTo(liveMap); }
+    if (replayMap && replayTile) { replayMap.removeLayer(replayTile); replayTile = L.tileLayer(url, { maxZoom: 19 }).addTo(replayMap); }
+    document.querySelectorAll('.map-layer-btn').forEach((b) => {
+      const active = b.dataset.layer === type;
+      b.className = 'map-layer-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold ' + (active ? 'bg-amber-500 text-slate-950' : 'btn-dark');
+    });
+  }
+
+  function clearOverlays(map, list) {
+    list.forEach((l) => { try { map.removeLayer(l); } catch (e) {} });
+    list.length = 0;
+  }
+
+  function makeTipperIcon(tipper, isSelected = false) {
+    const isAlarm = tipper.status === 'IDLE_ALARM' || tipper.outsideCircle;
+    const isMoving = tipper.status === 'MOVING';
+    const bg = isAlarm ? '#ef4444' : (isMoving ? '#16a34a' : '#f59e0b');
+    const txtColor = isAlarm || isMoving ? '#ffffff' : '#0b1120';
+    const ring = isSelected ? 'box-shadow:0 0 0 3px #ffffff, 0 4px 12px rgba(0,0,0,0.6);' : 'box-shadow:0 3px 10px rgba(0,0,0,0.55);';
+    const pulse = isAlarm ? 'animate-pulse' : '';
+    const truckSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${txtColor}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>`;
+    return L.divIcon({
+      className: '',
+      html: `<div class="flex flex-col items-center pointer-events-auto ${pulse}" style="transform:translate(-50%,-100%);">
+        <div style="background:${bg};color:${txtColor};${ring}" class="flex items-center gap-1 px-2 py-0.5 rounded-full border border-white/80 whitespace-nowrap">
+          ${truckSvg}
+          <span style="font-size:10px;font-weight:800;letter-spacing:0.02em;">${esc(tipper.tipperNo)}</span>
+        </div>
+        <div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid ${bg};margin-top:-1px;"></div>
+      </div>`,
+      iconSize: [0, 0],
+      iconAnchor: [0, 0]
+    });
+  }
+
+  function drawAllTippersOnLiveMap() {
+    if (!liveMap) return;
+    clearOverlays(liveMap, liveOverlays);
+    const gf = state.geofence || {};
+    const bounds = [];
+
+    // Draw shared Source, Destination & Operating Circle
+    if (gf.circle) {
+      const anyOutside = state.tippers.some((t) => t.outsideCircle);
+      const circle = L.circle([gf.circle.lat, gf.circle.lng], {
+        radius: gf.circle.radiusM,
+        color: anyOutside ? '#ef4444' : '#f59e0b',
+        fillColor: anyOutside ? '#ef4444' : '#f59e0b',
+        fillOpacity: anyOutside ? 0.12 : 0.07,
+        weight: 2.5,
+        dashArray: anyOutside ? null : '6, 6'
+      }).bindPopup(`<b>Operating Circle</b><br>Radius: ${gf.circle.radiusM} m`).addTo(liveMap);
+      liveOverlays.push(circle);
+      bounds.push(circle.getBounds().getNorthEast(), circle.getBounds().getSouthWest());
+    }
+    if (gf.source) {
+      const sm = L.marker([gf.source.lat, gf.source.lng], {
+        icon: L.divIcon({ className: '', html: `<div class="w-6 h-6 rounded-full bg-sky-500 border-2 border-white text-white text-[10px] font-extrabold flex items-center justify-center shadow">S</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
+      }).bindPopup(`<b>SOURCE:</b> ${esc(gf.source.name)}`).addTo(liveMap);
+      liveOverlays.push(sm);
+      bounds.push([gf.source.lat, gf.source.lng]);
+    }
+    if (gf.destination) {
+      const dm = L.marker([gf.destination.lat, gf.destination.lng], {
+        icon: L.divIcon({ className: '', html: `<div class="w-6 h-6 rounded-full bg-amber-500 border-2 border-white text-slate-950 text-[10px] font-extrabold flex items-center justify-center shadow">D</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
+      }).bindPopup(`<b>DESTINATION:</b> ${esc(gf.destination.name)}`).addTo(liveMap);
+      liveOverlays.push(dm);
+      bounds.push([gf.destination.lat, gf.destination.lng]);
+    }
+
+    const activeTippers = state.tippers.filter((t) => t.points && t.points.length > 0);
+    activeTippers.forEach((t) => {
+      const isSel = t.id === state.selectedId;
+      const pts = t.points;
+      const latlngs = pts.map((p) => [p.lat, p.lng]);
+      const line = L.polyline(latlngs, {
+        color: isSel ? '#22c55e' : '#38bdf8',
+        weight: isSel ? 4 : 2.5,
+        opacity: isSel ? 0.95 : 0.6
+      }).addTo(liveMap);
+      liveOverlays.push(line);
+
+      const last = pts[pts.length - 1];
+      const m = L.marker([last.lat, last.lng], { icon: makeTipperIcon(t, isSel), zIndexOffset: isSel ? 500 : 100 })
+        .bindPopup(`<b>${esc(t.contract)} | ${esc(t.tipperNo)}</b><br>Status: ${esc(t.status)}${t.outsideCircle ? ' (OUTSIDE CIRCLE)' : ''}<br>Speed: ${(last._calcSpd || last.speed || 0).toFixed(1)} km/h<br>KM: ${t.totalKm.toFixed(2)} | Idle: ${fmtDur(t.idleMs)}<br>Updated: ${fmtTime(last.ts)}`)
+        .on('click', () => {
+          state.selectedId = t.id;
+          saveState();
+          renderSelectedPanel();
+          renderContractsAndList();
+        })
+        .addTo(liveMap);
+      liveOverlays.push(m);
+      bounds.push([last.lat, last.lng]);
+    });
+
+    if (bounds.length > 0) {
+      liveMap.fitBounds(bounds, { padding: [45, 45], maxZoom: 16 });
+    }
+  }
+
+  function drawRouteOnMap(map, overlays, tipper) {
+    if (!map) return;
+    clearOverlays(map, overlays);
+
+    // Draw Operating Circle, Source & Destination if configured
+    const gf = state.geofence || {};
+    if (gf.circle) {
+      const breached = tipper && tipper.outsideCircle;
+      const circle = L.circle([gf.circle.lat, gf.circle.lng], {
+        radius: gf.circle.radiusM,
+        color: breached ? '#ef4444' : '#f59e0b',
+        fillColor: breached ? '#ef4444' : '#f59e0b',
+        fillOpacity: breached ? 0.14 : 0.08,
+        weight: 2.5,
+        dashArray: breached ? null : '6, 6'
+      }).bindPopup(`<b>Operating Circle</b><br>Radius: ${gf.circle.radiusM} m`).addTo(map);
+      overlays.push(circle);
+    }
+    if (gf.source) {
+      const sm = L.marker([gf.source.lat, gf.source.lng], {
+        icon: L.divIcon({ className: '', html: `<div class="w-6 h-6 rounded-full bg-sky-500 border-2 border-white text-white text-[10px] font-extrabold flex items-center justify-center shadow">S</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
+      }).bindPopup(`<b>SOURCE:</b> ${esc(gf.source.name)}`).addTo(map);
+      overlays.push(sm);
+    }
+    if (gf.destination) {
+      const dm = L.marker([gf.destination.lat, gf.destination.lng], {
+        icon: L.divIcon({ className: '', html: `<div class="w-6 h-6 rounded-full bg-amber-500 border-2 border-white text-slate-950 text-[10px] font-extrabold flex items-center justify-center shadow">D</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
+      }).bindPopup(`<b>DESTINATION:</b> ${esc(gf.destination.name)}`).addTo(map);
+      overlays.push(dm);
+    }
+
+    if (!tipper || !tipper.points || tipper.points.length === 0) {
+      if (gf.circle) map.fitBounds(L.circle([gf.circle.lat, gf.circle.lng], { radius: gf.circle.radiusM }).getBounds(), { padding: [30, 30] });
+      return;
+    }
+
+    const pts = tipper.points;
+    const threshMs = (Number(state.settings.idleThresholdMin) || 10) * 60 * 1000;
+    const isInIdle = (ts) => tipper.idleStops.some((s) => ts >= s.start && ts <= s.end && s.durMs >= threshMs);
+
+    const bounds = [];
+    for (let i = 1; i < pts.length; i++) {
+      const p1 = pts[i - 1], p2 = pts[i];
+      const idleSeg = isInIdle(p1.ts) && isInIdle(p2.ts);
+      const line = L.polyline([[p1.lat, p1.lng], [p2.lat, p2.lng]], {
+        color: idleSeg ? '#ef4444' : '#22c55e',
+        weight: idleSeg ? 5 : 4,
+        opacity: 0.9
+      }).addTo(map);
+      overlays.push(line);
+      bounds.push([p1.lat, p1.lng]);
+    }
+    bounds.push([pts[pts.length - 1].lat, pts[pts.length - 1].lng]);
+
+    // Start marker
+    const startM = L.circleMarker([pts[0].lat, pts[0].lng], { radius: 6, fillColor: '#38bdf8', color: '#fff', weight: 2, fillOpacity: 1 })
+      .bindPopup(`<b>START</b><br>${esc(tipper.tipperNo)}<br>${fmtTime(pts[0].ts)}`).addTo(map);
+    overlays.push(startM);
+
+    // Idle markers
+    tipper.idleStops.forEach((s, idx) => {
+      const m = L.circleMarker([s.lat, s.lng], { radius: 7, fillColor: '#ef4444', color: '#fef08a', weight: 2, fillOpacity: 0.95 })
+        .bindPopup(`<b>IDLE STOP #${idx + 1}</b><br>Duration: ${fmtDur(s.durMs)}<br>${fmtTime(s.start)} – ${fmtTime(s.end)}`).addTo(map);
+      overlays.push(m);
+    });
+
+    // Live / latest marker
+    const last = pts[pts.length - 1];
+    const endM = L.marker([last.lat, last.lng], { icon: makeTipperIcon(tipper, true) })
+      .bindPopup(`<b>${esc(tipper.contract)} | ${esc(tipper.tipperNo)}</b><br>Speed: ${(last._calcSpd || last.speed || 0).toFixed(1)} km/h<br>Updated: ${fmtTime(last.ts)}`).addTo(map);
+    overlays.push(endM);
+
+    if (bounds.length > 0) {
+      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
+    }
+  }
+
+  // RENDERING
+  function getStatusBadge(status) {
+    if (status === 'MOVING') return { text: 'MOVING', cls: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' };
+    if (status === 'IDLE_ALARM') return { text: 'IDLE ALARM', cls: 'bg-red-500/25 text-red-300 border border-red-500/50 animate-pulse' };
+    if (status === 'STOPPED') return { text: 'STOPPED', cls: 'bg-amber-500/20 text-amber-300 border border-amber-500/40' };
+    return { text: 'WAITING GPS', cls: 'bg-slate-800 text-slate-400 border border-slate-700' };
+  }
+
+  function renderAll() {
+    renderKPIs();
+    renderContractsAndList();
+    renderSelectedPanel();
+    renderReport();
+    renderReplayDropdown();
+    updateSyncStatus();
+    const allBtn = $('btn-toggle-all-live');
+    if (allBtn) {
+      allBtn.textContent = state.showAllLive ? 'All Tippers Live: ON' : 'All Tippers Live: OFF';
+      allBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold ' + (state.showAllLive ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'btn-dark');
+    }
+    if (state.activeTab === 'fleet' && liveMap) {
+      if (state.showAllLive) drawAllTippersOnLiveMap();
+      else {
+        const sel = state.tippers.find((t) => t.id === state.selectedId);
+        drawRouteOnMap(liveMap, liveOverlays, sel);
+      }
+    }
+    if (state.activeTab === 'replay') renderReplayState();
+    lucide.createIcons();
+  }
+
+  function updateSyncStatus() {
+    const fb = getFirebaseBase();
+    if (fb) {
+      $('sync-status-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 inline-block';
+      $('sync-status-label').textContent = 'Live Cloud Sync Connected (Multi-phone)';
+      $('firebase-status-note').textContent = `Connected to: ${fb}`;
+      $('modal-sync-warning').classList.add('hidden');
+    } else {
+      $('sync-status-dot').className = 'w-2 h-2 rounded-full bg-amber-400 inline-block';
+      $('sync-status-label').textContent = 'Local Mode (Add Firebase in Settings for multi-phone)';
+      $('firebase-status-note').textContent = 'Currently using local browser storage + BroadcastChannel (same-device testing).';
+      $('modal-sync-warning').classList.remove('hidden');
+    }
+  }
+
+  function renderKPIs() {
+    const list = state.tippers;
+    const totalKm = list.reduce((a, t) => a + (t.totalKm || 0), 0);
+    const totalIdle = list.reduce((a, t) => a + (t.idleMs || 0), 0);
+    const totalHauling = list.reduce((a, t) => a + Math.max(0, (t.haulingMs !== undefined ? t.haulingMs : ((t.totalTimeMs || 0) - (t.idleMs || 0)))), 0);
+    const alerts = list.filter((t) => t.status === 'IDLE_ALARM').length;
+    const movingList = list.filter((t) => (t.avgSpeed || 0) > 0);
+    const avgSpd = movingList.length ? movingList.reduce((a, t) => a + t.avgSpeed, 0) / movingList.length : 0;
+
+    $('kpi-tippers').textContent = list.length;
+    $('kpi-idle-alerts').textContent = `${alerts} Idle Alert${alerts === 1 ? '' : 's'}`;
+    $('kpi-idle-alerts').className = 'text-[11px] font-semibold ' + (alerts > 0 ? 'text-red-400' : 'text-emerald-400');
+    $('kpi-km').textContent = totalKm.toFixed(2);
+    $('kpi-hauling').textContent = fmtDur(totalHauling);
+    $('kpi-idle').textContent = fmtDur(totalIdle);
+    $('kpi-speed').textContent = avgSpd.toFixed(1);
+    $('kpi-thresh-label').textContent = `≥${state.settings.idleThresholdMin}m auto`;
+    $('idle-log-thresh').textContent = state.settings.idleThresholdMin;
+    $('rep-legend-thresh').textContent = state.settings.idleThresholdMin;
+  }
+
+  function renderContractsAndList() {
+    const contracts = [...new Set(state.tippers.map((t) => t.contract))];
+    $('contract-datalist').innerHTML = contracts.map((c) => `<option value="${esc(c)}"></option>`).join('');
+
+    const chipBox = $('contract-filter-chips');
+    if (contracts.length > 0) {
+      chipBox.innerHTML = ['ALL', ...contracts].map((c) => {
+        const active = state.contractFilter === c;
+        return `<button data-cfilter="${esc(c)}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${active ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">${esc(c)}</button>`;
+      }).join('');
+      chipBox.querySelectorAll('[data-cfilter]').forEach((b) => {
+        b.addEventListener('click', () => { state.contractFilter = b.dataset.cfilter; saveState(); renderContractsAndList(); });
+      });
+    } else {
+      chipBox.innerHTML = '';
+    }
+
+    const filtered = state.contractFilter === 'ALL'
+      ? state.tippers
+      : state.tippers.filter((t) => t.contract === state.contractFilter);
+    $('fleet-count').textContent = filtered.length;
+
+    const listEl = $('tipper-list');
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div class="text-center py-8 text-xs text-slate-500">No tippers added yet.<br />Enter a Contract Name and Tipper No. above to begin.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered.map((t) => {
+      const sel = t.id === state.selectedId;
+      const b = getStatusBadge(t.status);
+      return `
+        <div data-select="${esc(t.id)}" class="cursor-pointer p-3 rounded-xl border transition ${sel ? 'bg-slate-800/90 border-amber-500/70' : 'bg-slate-900/70 border-slate-800 hover:border-slate-700'}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11px] font-bold text-amber-400 truncate">${esc(t.contract)}</div>
+              <div class="text-sm font-extrabold text-white truncate">${esc(t.tipperNo)}</div>
+            </div>
+            <div class="flex flex-col items-end gap-1 shrink-0">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${b.cls}">${b.text}</span>
+              ${state.geofence.circle && t.points.length ? `<span class="text-[9px] font-bold ${t.outsideCircle ? 'text-red-400' : 'text-emerald-400'}">${t.outsideCircle ? 'OUTSIDE CIRCLE' : 'IN CIRCLE'}</span>` : ''}
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-1 mt-2 text-[11px] text-slate-400">
+            <span>KM: <strong class="text-slate-200">${t.totalKm.toFixed(2)}</strong></span>
+            <span>Avg: <strong class="text-sky-300">${t.avgSpeed.toFixed(1)}</strong></span>
+            <span>Idle: <strong class="text-red-300">${fmtDur(t.idleMs).slice(0,5)}</strong></span>
+          </div>
+          <div class="flex items-center justify-end gap-2 mt-2 pt-2 border-t border-slate-800/80">
+            <button data-share="${esc(t.id)}" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300">Share Link</button>
+            <button data-del="${esc(t.id)}" class="text-[11px] font-semibold text-slate-500 hover:text-red-400">Delete</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-select]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if (e.target.dataset.share || e.target.dataset.del) return;
+        state.selectedId = el.dataset.select;
+        saveState();
+        renderAll();
+      });
+    });
+    listEl.querySelectorAll('[data-share]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.selectedId = btn.dataset.share;
+        openShareModal(btn.dataset.share);
+      });
+    });
+    listEl.querySelectorAll('[data-del]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const t = state.tippers.find((x) => x.id === btn.dataset.del);
+        if (!t) return;
+        openConfirm('Delete Tipper', `Remove ${t.contract} | ${t.tipperNo} and all its GPS history?`, () => {
+          state.tippers = state.tippers.filter((x) => x.id !== t.id);
+          if (state.selectedId === t.id) state.selectedId = state.tippers[0]?.id || null;
+          saveState();
+          renderAll();
+          showToast('Tipper removed.');
+        });
+      });
+    });
+  }
+
+  function setMapPickMode(mode) {
+    mapPickMode = mode;
+    document.querySelectorAll('.geo-mode-btn').forEach((b) => {
+      b.className = 'geo-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold btn-dark';
+    });
+    const hint = $('geo-hint');
+    if (!mode) { hint.classList.add('hidden'); return; }
+    const activeId = mode === 'source' ? 'btn-mode-source' : (mode === 'dest' ? 'btn-mode-dest' : 'btn-mode-circle');
+    $(activeId).className = 'geo-mode-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500 text-slate-950';
+    hint.textContent = mode === 'circle'
+      ? 'Tap anywhere on the map below to place the center of your operating circle (adjust Radius slider).'
+      : `Tap anywhere on the map below to place the ${mode === 'source' ? 'Source' : 'Destination'} marker.`;
+    hint.classList.remove('hidden');
+  }
+
+  function renderGeofenceUI(t) {
+    const gf = state.geofence || {};
+    if (gf.source && !$('inp-source-name').value) $('inp-source-name').value = gf.source.name || '';
+    if (gf.destination && !$('inp-dest-name').value) $('inp-dest-name').value = gf.destination.name || '';
+    if (gf.circle) {
+      $('inp-geo-radius').value = gf.circle.radiusM;
+      $('geo-radius-val').textContent = `${gf.circle.radiusM}m`;
+    }
+    const cTxt = gf.circle ? `${gf.circle.radiusM}m radius` : 'Not set';
+    const sTxt = gf.source ? gf.source.name : '—';
+    const dTxt = gf.destination ? gf.destination.name : '—';
+    $('geo-summary').textContent = `Circle: ${cTxt} • Source: ${sTxt} • Dest: ${dTxt}`;
+
+    const badge = $('geo-zone-badge');
+    const logEl = $('geo-log-list');
+    if (t && gf.circle && t.points && t.points.length > 0) {
+      badge.classList.remove('hidden');
+      if (t.outsideCircle) {
+        badge.textContent = `OUTSIDE CIRCLE (${Math.round(t.distFromCenterM)}m)`;
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/25 text-red-300 border border-red-500/50 animate-pulse';
+      } else {
+        badge.textContent = `IN CIRCLE (${Math.round(t.distFromCenterM)}m)`;
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+      }
+      if (t.geoExits && t.geoExits.length > 0) {
+        logEl.innerHTML = t.geoExits.map((ex, i) => `
+          <div class="flex items-center justify-between bg-amber-950/40 border border-amber-800/60 rounded-lg px-3 py-2">
+            <span class="font-semibold text-amber-300">Exit #${i + 1} (${fmtTime(ex.ts)})</span>
+            <span class="font-bold text-red-300">${Math.round(ex.distM)}m &gt; ${Math.round(ex.radiusM)}m</span>
+          </div>
+        `).join('');
+      } else {
+        logEl.innerHTML = `<div class="text-emerald-400/90">${esc(t.tipperNo)} stayed inside the ${gf.circle.radiusM}m circle.</div>`;
+      }
+    } else {
+      badge.classList.add('hidden');
+      logEl.innerHTML = gf.circle
+        ? 'Waiting for tipper GPS points to monitor circle boundary.'
+        : 'Draw an operating circle on the map to detect outside movement.';
+    }
+  }
+
+  function renderSelectedPanel() {
+    const t = state.tippers.find((x) => x.id === state.selectedId);
+    const pill = $('selected-status-pill');
+    if (!t) {
+      $('live-map-title').textContent = 'Live Tracking Map';
+      $('live-map-subtitle').textContent = 'Select or add a tipper to view route, send driver GPS link, or track live';
+      pill.classList.add('hidden');
+      $('sel-dist').textContent = '0.00 km';
+      $('sel-speed').textContent = '0.0 km/h';
+      $('sel-hauling').textContent = '00:00:00';
+      $('sel-idle').textContent = '00:00:00';
+      $('sel-total-km').textContent = '0.00 km';
+      $('sel-total-time').textContent = '00:00:00';
+      $('idle-log-list').innerHTML = 'No tipper selected.';
+      renderGeofenceUI(null);
+      return;
+    }
+
+    const b = getStatusBadge(t.status);
+    $('live-map-title').textContent = `${t.contract} — ${t.tipperNo}`;
+    $('live-map-subtitle').textContent = t.points.length ? `${t.points.length} GPS fixes • Last update: ${fmtTime(t.lastUpdate)}` : 'Waiting for GPS points — send the driver link or start tracking';
+    pill.textContent = b.text;
+    pill.className = `px-2 py-0.5 rounded-full text-[10px] font-bold ${b.cls}`;
+    pill.classList.remove('hidden');
+
+    const haulMs = Math.max(0, t.haulingMs !== undefined ? t.haulingMs : ((t.totalTimeMs || 0) - (t.idleMs || 0)));
+    $('sel-dist').textContent = `${t.totalKm.toFixed(2)} km`;
+    $('sel-speed').textContent = `${t.avgSpeed.toFixed(1)} km/h`;
+    $('sel-hauling').textContent = fmtDur(haulMs);
+    $('sel-idle').textContent = fmtDur(t.idleMs);
+    $('sel-total-km').textContent = `${t.totalKm.toFixed(2)} km`;
+    $('sel-total-time').textContent = fmtDur(t.totalTimeMs);
+
+    renderGeofenceUI(t);
+    const logEl = $('idle-log-list');
+    if (!t.idleStops || t.idleStops.length === 0) {
+      logEl.innerHTML = `<div class="text-slate-500">No stops &ge;${state.settings.idleThresholdMin} min detected for ${esc(t.tipperNo)}.</div>`;
+    } else {
+      logEl.innerHTML = t.idleStops.map((s, i) => `
+        <div class="flex items-center justify-between bg-red-950/30 border border-red-900/50 rounded-lg px-3 py-2">
+          <span class="font-semibold text-red-300">Stop #${i + 1} (${fmtTime(s.start)} – ${fmtTime(s.end)})</span>
+          <span class="font-bold text-red-200">${fmtDur(s.durMs)} ${s.ongoing ? '• LIVE' : ''}</span>
+        </div>
+      `).join('');
+    }
+  }
+
+  function openLiveStatusModal(id) {
+    const t = state.tippers.find((x) => x.id === id);
+    if (!t) return;
+    lsmActiveId = t.id;
+    const b = getStatusBadge(t.status);
+    const last = t.points.length ? t.points[t.points.length - 1] : null;
+    $('lsm-contract').textContent = t.contract;
+    $('lsm-tipper').textContent = t.tipperNo;
+    $('lsm-status-badge').textContent = b.text;
+    $('lsm-status-badge').className = `px-2.5 py-0.5 rounded-full text-[11px] font-bold ${b.cls}`;
+    $('lsm-speed').textContent = `${last ? (last._calcSpd !== undefined ? last._calcSpd : (last.speed || 0)).toFixed(1) : '0.0'} km/h`;
+    const haulMs = Math.max(0, t.haulingMs !== undefined ? t.haulingMs : ((t.totalTimeMs || 0) - (t.idleMs || 0)));
+    $('lsm-km').textContent = `${t.totalKm.toFixed(2)} km`;
+    $('lsm-hauling').textContent = fmtDur(haulMs);
+    $('lsm-idle').textContent = fmtDur(t.idleMs);
+    $('lsm-last').textContent = last ? `${fmtTime(last.ts)} (${last.acc || 0}m)` : 'No GPS yet';
+    $('lsm-coords').textContent = last ? `${last.lat.toFixed(5)}, ${last.lng.toFixed(5)}` : 'Waiting for GPS...';
+    $('lsm-total-time').textContent = fmtDur(t.totalTimeMs);
+    $('lsm-share-win').textContent = `${state.settings.shareHours || 18} hrs`;
+    $('lsm-notif-row').classList.toggle('hidden', !t.driverNotifOff);
+    $('live-status-modal').classList.remove('hidden');
+    lucide.createIcons();
+  }
+
+  function renderReport() {
+    const tbody = $('report-tbody');
+    if (state.tippers.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="11" class="py-8 text-center text-slate-500">No tipper records yet.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = state.tippers.map((t) => {
+      const b = getStatusBadge(t.status);
+      return `
+        <tr class="hover:bg-slate-900/60">
+          <td class="py-2.5 px-3 font-semibold text-amber-400">${esc(t.contract)}</td>
+          <td class="py-2.5 px-3">
+            <button data-lsm="${esc(t.id)}" class="font-bold text-sky-300 hover:text-amber-300 underline decoration-dotted underline-offset-2 text-left">${esc(t.tipperNo)}</button>
+            ${t.driverNotifOff ? '<span class="block text-[9px] text-amber-400 font-semibold">Alerts OFF</span>' : ''}
+          </td>
+          <td class="py-2.5 px-3">${t.totalKm.toFixed(2)} km</td>
+          <td class="py-2.5 px-3 font-mono">${fmtDur(t.totalTimeMs)}</td>
+          <td class="py-2.5 px-3 text-sky-300">${t.avgSpeed.toFixed(1)} km/h</td>
+          <td class="py-2.5 px-3 font-mono text-emerald-300">${fmtDur(Math.max(0, t.haulingMs !== undefined ? t.haulingMs : ((t.totalTimeMs || 0) - (t.idleMs || 0))))}</td>
+          <td class="py-2.5 px-3 font-mono text-red-300">${fmtDur(t.idleMs)}</td>
+          <td class="py-2.5 px-3">${t.idleStops.length}</td>
+          <td class="py-2.5 px-3">${t.points.length}</td>
+          <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${b.cls}">${b.text}</span></td>
+          <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+            <button data-rep-kml="${esc(t.id)}" class="px-2 py-1 rounded bg-sky-600/80 hover:bg-sky-500 text-white text-[10px] font-bold">KML</button>
+            <button data-rep-del="${esc(t.id)}" class="px-2 py-1 rounded bg-red-600/80 hover:bg-red-500 text-white text-[10px] font-bold">Delete</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('[data-lsm]').forEach((btn) => {
+      btn.addEventListener('click', () => openLiveStatusModal(btn.dataset.lsm));
+    });
+    tbody.querySelectorAll('[data-rep-kml]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = state.tippers.find((x) => x.id === btn.dataset.repKml);
+        if (t) downloadKml([t], `${sanitizeKey(t.contract)}-${sanitizeKey(t.tipperNo)}.kml`);
+      });
+    });
+    tbody.querySelectorAll('[data-rep-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = state.tippers.find((x) => x.id === btn.dataset.repDel);
+        if (!t) return;
+        openConfirm('Delete Tipper from Report', `Delete ${t.contract} | ${t.tipperNo} and all its GPS history?`, () => {
+          state.tippers = state.tippers.filter((x) => x.id !== t.id);
+          if (state.selectedId === t.id) state.selectedId = state.tippers[0]?.id || null;
+          saveState();
+          renderAll();
+          showToast('Tipper deleted from report.');
+        });
+      });
+    });
+  }
+
+  // REPLAY
+  function renderReplayDropdown() {
+    const sel = $('replay-tipper-select');
+    const cur = sel.value || state.selectedId || '';
+    sel.innerHTML = `<option value="">Select tipper...</option>` +
+      state.tippers.map((t) => `<option value="${esc(t.id)}" ${t.id === cur ? 'selected' : ''}>${esc(t.contract)} — ${esc(t.tipperNo)} (${t.points.length} pts)</option>`).join('');
+  }
+
+  function renderReplayState() {
+    const id = $('replay-tipper-select').value || state.selectedId;
+    const t = state.tippers.find((x) => x.id === id);
+    if (replayMap) drawRouteOnMap(replayMap, replayOverlays, t);
+
+    const scrubber = $('replay-scrubber');
+    if (!t || t.points.length === 0) {
+      scrubber.max = 0; scrubber.value = 0; replayIdx = 0;
+      $('rep-frame').textContent = '0 / 0';
+      $('rep-time').textContent = '—';
+      $('rep-spd').textContent = '0.0 km/h';
+      if (replayMarker && replayMap) { replayMap.removeLayer(replayMarker); replayMarker = null; }
+      renderSpeedChart(null);
+      return;
+    }
+
+    scrubber.max = t.points.length - 1;
+    if (replayIdx >= t.points.length) replayIdx = 0;
+    scrubber.value = replayIdx;
+    updateReplayFrame(t, replayIdx);
+    renderSpeedChart(t);
+  }
+
+  function updateReplayFrame(t, idx) {
+    const pt = t.points[idx];
+    if (!pt) return;
+    $('rep-frame').textContent = `${idx + 1} / ${t.points.length}`;
+    $('rep-time').textContent = fmtTime(pt.ts);
+    const spd = pt._calcSpd !== undefined ? pt._calcSpd : (pt.speed || 0);
+    $('rep-spd').textContent = `${spd.toFixed(1)} km/h`;
+    $('replay-scrubber').value = idx;
+
+    if (replayMap) {
+      if (!replayMarker) {
+        replayMarker = L.marker([pt.lat, pt.lng], { icon: makeTipperIcon(t, true) }).addTo(replayMap);
+      } else {
+        replayMarker.setLatLng([pt.lat, pt.lng]);
+      }
+      if ($('replay-follow').checked) replayMap.panTo([pt.lat, pt.lng], { animate: true, duration: 0.25 });
+    }
+  }
+
+  function renderSpeedChart(t) {
+    const canvas = $('speed-chart');
+    if (!canvas) return;
+    if (speedChart) { speedChart.destroy(); speedChart = null; }
+    const labels = t ? t.points.map((p) => fmtTime(p.ts)) : [];
+    const data = t ? t.points.map((p) => Number((p._calcSpd !== undefined ? p._calcSpd : (p.speed || 0)).toFixed(1))) : [];
+    speedChart = new Chart(canvas, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Speed (km/h)',
+          data,
+          borderColor: '#f59e0b',
+          backgroundColor: 'rgba(245, 158, 11, 0.14)',
+          borderWidth: 2,
+          pointRadius: data.length > 60 ? 0 : 2.5,
+          fill: true,
+          tension: 0.25
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } },
+        scales: {
+          x: { ticks: { color: '#94a3b8', maxTicksLimit: 8, font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } },
+          y: { beginAtZero: true, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.12)' } }
+        }
+      }
+    });
+  }
+
+  function stopReplay() {
+    clearInterval(replayTimer);
+    replayTimer = null;
+    $('btn-rep-play').innerHTML = '<i data-lucide="play" class="w-4 h-4"></i><span>Play</span>';
+    lucide.createIcons();
+  }
+
+  // SHARE LINK GENERATOR
+  function buildShareUrl(t) {
+    const customBase = (state.settings.publicUrl || '').trim();
+    const base = (customBase && customBase.startsWith('https://'))
+      ? customBase.split('?')[0].split('#')[0]
+      : window.location.href.split('?')[0].split('#')[0];
+    const hrs = Math.max(16, Number(state.settings.shareHours) || 18);
+    const exp = Date.now() + hrs * 3600 * 1000;
+    const params = new URLSearchParams({
+      mode: 'driver',
+      contract: t.contract,
+      tipper: t.tipperNo,
+      acc: String(state.settings.accuracyM),
+      idle: String(state.settings.idleThresholdMin),
+      hrs: String(hrs),
+      exp: String(exp)
+    });
+    const fb = getFirebaseBase();
+    if (fb) params.set('db', fb);
+    return `${base}?${params.toString()}`;
+  }
+
+  function openShareModal(id) {
+    const t = state.tippers.find((x) => x.id === id);
+    if (!t) return;
+    const url = buildShareUrl(t);
+    $('modal-tipper-label').textContent = `${t.contract} | ${t.tipperNo}`;
+    $('modal-share-url').value = url;
+    const waText = `Live GPS Tracking Link for ${t.contract} - ${t.tipperNo}. Open link and tap "Allow GPS" to share live location:\n${url}`;
+    $('btn-modal-wa').href = `https://wa.me/?text=${encodeURIComponent(waText)}`;
+    $('share-modal').classList.remove('hidden');
+  }
+
+  function copyText(text, successMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast(successMsg)).catch(() => fallbackCopy(text, successMsg));
+    } else {
+      fallbackCopy(text, successMsg);
+    }
+  }
+
+  function fallbackCopy(text, successMsg) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); showToast(successMsg); } catch (e) { showToast('Copy failed — select and copy manually.'); }
+    document.body.removeChild(ta);
+  }
+
+  // SIMULATE REALISTIC TEST TRIP (WITH >10 MIN IDLE STOP)
+  function simulateTrip() {
+    const t = state.tippers.find((x) => x.id === state.selectedId);
+    if (!t) { showToast('Add and select a tipper first.'); return; }
+    const startTs = Date.now() - 32 * 60 * 1000;
+    const baseLat = 15.4820, baseLng = 78.1810;
+    const pts = [];
+    let ts = startTs;
+
+    // 1. Outbound haul (10 min moving)
+    for (let i = 0; i <= 10; i++) {
+      pts.push({ lat: baseLat + i * 0.0012, lng: baseLng + i * 0.0016 + Math.sin(i * 0.6) * 0.0005, ts: ts + i * 60000, speed: 24 + (i % 4) * 3, acc: 4 });
+    }
+    ts += 10 * 60000;
+    // 2. Idle stop (12 min — triggers automatic Idle Time + Alarm!)
+    const stopLat = pts[pts.length - 1].lat, stopLng = pts[pts.length - 1].lng;
+    for (let i = 1; i <= 12; i++) {
+      pts.push({ lat: stopLat, lng: stopLng, ts: ts + i * 60000, speed: 0, acc: 4 });
+    }
+    ts += 12 * 60000;
+    // 3. Return haul (10 min moving)
+    for (let i = 1; i <= 10; i++) {
+      pts.push({ lat: stopLat - i * 0.0011, lng: stopLng - i * 0.0014, ts: ts + i * 60000, speed: 26 + (i % 3) * 4, acc: 4 });
+    }
+
+    t.points = pts;
+    recomputeTipperMetrics(t);
+    saveState();
+    renderAll();
+    showToast(`Simulated 32-min route with 12-min idle stop for ${t.tipperNo}!`);
+  }
+
+  // FIREBASE REST POLLING (OPTIONAL LIVE MULTI-PHONE SYNC)
+  function startFirebasePolling() {
+    clearInterval(firebasePollTimer);
+    const fb = getFirebaseBase();
+    if (!fb || !state.loggedIn) return;
+    firebasePollTimer = setInterval(async () => {
+      try {
+        const res = await fetch(`${fb}/fleettrack.json`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data || typeof data !== 'object') return;
+        let changed = false;
+        Object.values(data).forEach((entry) => {
+          if (!entry || !entry.contract || !entry.tipperNo || !entry.points) return;
+          const id = `${sanitizeKey(entry.contract)}__${sanitizeKey(entry.tipperNo)}`;
+          let t = state.tippers.find((x) => x.id === id);
+          if (!t) {
+            t = { id, contract: entry.contract, tipperNo: entry.tipperNo, points: [], idleStops: [], totalKm: 0, totalTimeMs: 0, idleMs: 0, avgSpeed: 0, status: 'WAITING', lastUpdate: null };
+            state.tippers.push(t);
+            if (!state.selectedId) state.selectedId = t.id;
+            changed = true;
+          }
+          const incoming = Object.values(entry.points);
+          incoming.forEach((p) => {
+            if (p && typeof p.lat === 'number' && typeof p.lng === 'number' && typeof p.ts === 'number') {
+              if (!t.points.some((ep) => ep.ts === p.ts)) {
+                t.points.push(p);
+                changed = true;
+              }
+            }
+          });
+          if (changed) recomputeTipperMetrics(t);
+        });
+        if (changed) { saveState(); renderAll(); }
+      } catch (e) {}
+    }, 5000);
+  }
+
+  // BROADCAST CHANNEL (SAME-DEVICE LIVE TAB SYNC)
+  if (bc) {
+    bc.onmessage = (ev) => {
+      const msg = ev.data;
+      if (!msg || msg.type !== 'GPS_POINT') return;
+      const id = `${sanitizeKey(msg.contract)}__${sanitizeKey(msg.tipperNo)}`;
+      let t = state.tippers.find((x) => x.id === id);
+      if (!t) {
+        t = { id, contract: msg.contract, tipperNo: msg.tipperNo, points: [], idleStops: [], totalKm: 0, totalTimeMs: 0, idleMs: 0, avgSpeed: 0, status: 'WAITING', lastUpdate: null };
+        state.tippers.push(t);
+        if (!state.selectedId) state.selectedId = t.id;
+      }
+      addGpsPointToTipper(id, msg.point, false);
+    };
+  }
+
+  // DRIVER MODE SCREEN
+  function updateDriverCountdown() {
+    if (!driverExpiryTs) return;
+    const rem = driverExpiryTs - Date.now();
+    if (rem <= 0) {
+      $('drv-time-left').textContent = 'EXPIRED';
+      $('drv-time-left').className = 'font-mono font-bold text-red-400';
+      stopDriverTracking();
+      $('drv-error').textContent = 'This GPS sharing link has expired. Ask the supervisor for a new link.';
+      $('drv-error').classList.remove('hidden');
+      return;
+    }
+    const hrs = Math.floor(rem / 3600000);
+    const mins = Math.floor((rem % 3600000) / 60000);
+    $('drv-time-left').textContent = `${hrs}h ${String(mins).padStart(2, '0')}m`;
+  }
+
+  function enterDriverMode(ctx) {
+    driverTipperCtx = ctx;
+    driverPointsSent = 0;
+    driverDistKm = 0;
+    driverLastPt = null;
+    const hrs = Math.max(16, Number(ctx.hrs) || Number(state.settings.shareHours) || 18);
+    driverExpiryTs = ctx.exp ? Number(ctx.exp) : (Date.now() + hrs * 3600 * 1000);
+    $('login-screen').classList.add('hidden');
+    $('app-screen').classList.add('hidden');
+    $('driver-screen').classList.remove('hidden');
+    $('drv-contract').textContent = ctx.contract;
+    $('drv-tipper').textContent = ctx.tipperNo;
+    $('drv-sync-mode').textContent = ctx.db ? 'Live Firebase Cloud' : 'Local + BroadcastChannel';
+    updateDriverCountdown();
+    clearInterval(driverExpiryTimer);
+    driverExpiryTimer = setInterval(updateDriverCountdown, 30000);
+    refreshPermissionsUI();
+    lucide.createIcons();
+  }
+
+  function startDriverTracking() {
+    const errBox = $('drv-error');
+    errBox.classList.add('hidden');
+    if (!navigator.geolocation) {
+      errBox.textContent = 'Geolocation is not supported by this browser.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+
+    if (driverExpiryTs && Date.now() >= driverExpiryTs) {
+      errBox.textContent = 'This GPS sharing link has expired. Please request a new link.';
+      errBox.classList.remove('hidden');
+      return;
+    }
+    if ('wakeLock' in navigator) {
+      navigator.wakeLock.request('screen').then((wl) => { wakeLockObj = wl; }).catch(() => {});
+    }
+    refreshPermissionsUI();
+    $('btn-drv-start').classList.add('hidden');
+    $('btn-drv-stop').classList.remove('hidden');
+    $('driver-badge').textContent = 'REQUESTING GPS';
+    $('driver-badge').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300';
+
+    driverWatchId = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const { latitude: lat, longitude: lng, accuracy: acc, speed } = pos.coords;
+        const ts = pos.timestamp || Date.now();
+        const kmh = speed !== null && !isNaN(speed) ? Math.max(0, speed * 3.6) : 0;
+        const pt = { lat, lng, ts, speed: kmh, acc: Math.round(acc || 0) };
+
+        if (driverLastPt) driverDistKm += haversineKm(driverLastPt.lat, driverLastPt.lng, lat, lng);
+        driverLastPt = pt;
+        driverPointsSent++;
+
+        $('driver-badge').textContent = 'LIVE SHARING';
+        $('driver-badge').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/25 text-emerald-300 animate-pulse';
+        $('drv-acc').textContent = `${pt.acc} m`;
+        $('drv-speed').textContent = `${kmh.toFixed(1)} km/h`;
+        $('drv-dist').textContent = `${driverDistKm.toFixed(2)} km`;
+        $('drv-coords').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        $('drv-points').textContent = driverPointsSent;
+        $('drv-last').textContent = fmtTime(ts);
+
+        // Broadcast locally (works across tabs)
+        if (bc) bc.postMessage({ type: 'GPS_POINT', contract: driverTipperCtx.contract, tipperNo: driverTipperCtx.tipperNo, point: pt });
+
+        // Also update local state directly in case user opened preview inside same tab
+        const id = `${sanitizeKey(driverTipperCtx.contract)}__${sanitizeKey(driverTipperCtx.tipperNo)}`;
+        addGpsPointToTipper(id, pt, false);
+
+        // Push to Firebase if configured in link
+        const fb = getFirebaseBase(driverTipperCtx.db || state.settings.firebaseUrl);
+        if (fb) {
+          try {
+            await fetch(`${fb}/fleettrack/${id}/contract.json`, { method: 'PUT', body: JSON.stringify(driverTipperCtx.contract) });
+            await fetch(`${fb}/fleettrack/${id}/tipperNo.json`, { method: 'PUT', body: JSON.stringify(driverTipperCtx.tipperNo) });
+            await fetch(`${fb}/fleettrack/${id}/points/${ts}.json`, { method: 'PUT', body: JSON.stringify(pt) });
+          } catch (e) {}
+        }
+      },
+      (err) => {
+        $('driver-badge').textContent = 'GPS ERROR';
+        $('driver-badge').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/25 text-red-300';
+        errBox.textContent = err.message || 'Please allow Location permission in your phone browser.';
+        errBox.classList.remove('hidden');
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+    );
+  }
+
+  function stopDriverTracking() {
+    if (driverWatchId !== null) { navigator.geolocation.clearWatch(driverWatchId); driverWatchId = null; }
+    if (wakeLockObj) { try { wakeLockObj.release(); } catch (e) {} wakeLockObj = null; }
+    $('btn-drv-stop').classList.add('hidden');
+    $('btn-drv-start').classList.remove('hidden');
+    $('driver-badge').textContent = 'STOPPED';
+    $('driver-badge').className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300';
+  }
+
+  // TAB SWITCHING
+  function switchTab(tab) {
+    state.activeTab = tab;
+    ['fleet', 'replay', 'report', 'settings'].forEach((name) => {
+      $('tab-' + name).classList.toggle('hidden', name !== tab);
+    });
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      const active = b.dataset.tab === tab;
+      b.className = b.className.replace(/bg-amber-500 text-slate-950|text-slate-300 hover:bg-slate-800/g, '').trim();
+      b.classList.add(...(active ? ['bg-amber-500', 'text-slate-950'] : ['text-slate-300', 'hover:bg-slate-800']));
+    });
+    if (tab !== 'replay') stopReplay();
+    setTimeout(() => {
+      if (tab === 'fleet' && liveMap) liveMap.invalidateSize();
+      if (tab === 'replay' && replayMap) replayMap.invalidateSize();
+      renderAll();
+    }, 60);
+  }
+
+  // SYNC SETTINGS UI
+  function renderPendingOtps() {
+    const box = $('pending-otps-box');
+    if (!box) return;
+    const now = Date.now();
+    state.pendingOtps = (state.pendingOtps || []).filter((o) => o.exp > now);
+    if (state.pendingOtps.length === 0) {
+      box.innerHTML = `<div class="text-slate-500 text-[10px]">No pending OTP requests.</div>`;
+      return;
+    }
+    box.innerHTML = state.pendingOtps.map((o) => `
+      <div class="flex items-center justify-between bg-slate-900 border border-amber-700/50 rounded-lg px-2.5 py-1.5">
+        <span class="truncate"><strong>${esc(o.name)}</strong> (${esc(o.contact)})</span>
+        <span class="font-mono font-extrabold text-amber-300 ml-2">OTP: ${esc(o.code)}</span>
+      </div>
+    `).join('');
+  }
+
+  function renderApprovedUsers() {
+    const el = $('approved-users-list');
+    if (!el) return;
+    const list = state.approvedUsers || [];
+    if (list.length === 0) {
+      el.innerHTML = `<div class="text-slate-500 text-[11px] py-1">No extra users approved yet. Only the Owner Admin can sign in.</div>`;
+      return;
+    }
+    el.innerHTML = list.map((u, idx) => `
+      <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5">
+        <div class="min-w-0">
+          <div class="font-bold text-white truncate">${esc(u.name || u.email)}</div>
+          <div class="text-[10px] text-slate-400 truncate">${esc(u.email)}</div>
+        </div>
+        <button data-revoke-idx="${idx}" class="text-[10px] font-bold text-red-400 hover:text-red-300 shrink-0 ml-2">Revoke</button>
+      </div>
+    `).join('');
+    el.querySelectorAll('[data-revoke-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.revokeIdx);
+        state.approvedUsers.splice(idx, 1);
+        saveState();
+        syncApprovalsToFirebase();
+        renderApprovedUsers();
+        showToast('User access revoked.');
+      });
+    });
+  }
+
+  async function syncApprovalsToFirebase() {
+    const fb = getFirebaseBase();
+    if (!fb) return;
+    try {
+      await fetch(`${fb}/fleettrack_auth/ownerEmail.json`, { method: 'PUT', body: JSON.stringify(state.auth.ownerEmail || '') });
+      await fetch(`${fb}/fleettrack_auth/approvedUsers.json`, { method: 'PUT', body: JSON.stringify(state.approvedUsers || []) });
+    } catch (e) {}
+  }
+
+  function loadSettingsUI() {
+    $('set-accuracy').value = state.settings.accuracyM;
+    $('set-accuracy-val').textContent = `${state.settings.accuracyM} m`;
+    $('set-idle-min').value = state.settings.idleThresholdMin;
+    $('set-idle-min-val').textContent = `${state.settings.idleThresholdMin} min`;
+    $('set-move-spd').value = state.settings.moveSpeedKmh;
+    $('set-move-spd-val').textContent = `${Number(state.settings.moveSpeedKmh).toFixed(1)} km/h`;
+    $('set-alarm-sound').checked = !!state.settings.alarmSound;
+    $('set-share-hours').value = Math.max(16, state.settings.shareHours || 18);
+    $('set-share-hours-val').textContent = `${Math.max(16, state.settings.shareHours || 18)} hrs`;
+    $('set-public-url').value = state.settings.publicUrl || '';
+    $('set-firebase-url').value = state.settings.firebaseUrl || '';
+    $('set-owner-email').value = state.auth.ownerEmail || '';
+    $('set-ejs-service').value = state.settings.emailjsServiceId || '';
+    $('set-ejs-template').value = state.settings.emailjsTemplateId || '';
+    $('set-ejs-key').value = state.settings.emailjsPublicKey || '';
+    renderPendingOtps();
+    $('set-auth-user').value = state.auth.user;
+    $('set-auth-pass').value = state.auth.pass;
+    renderApprovedUsers();
+    refreshPermissionsUI();
+  }
+
+  function showDashboard() {
+    $('login-screen').classList.add('hidden');
+    $('driver-screen').classList.add('hidden');
+    $('app-screen').classList.remove('hidden');
+    initMaps();
+    loadSettingsUI();
+    switchTab(state.activeTab || 'fleet');
+    startFirebasePolling();
+  }
+
+  // WIRE EVENTS
+  function bindEvents() {
+    $('login-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const u = $('login-user').value.trim();
+      const uLow = u.toLowerCase();
+      const p = $('login-pass').value;
+      const isOwner = (uLow === (state.auth.user || '').toLowerCase() || (state.auth.ownerEmail && uLow === state.auth.ownerEmail.toLowerCase())) && p === state.auth.pass;
+      const approved = (state.approvedUsers || []).find((x) => (x.email || '').toLowerCase() === uLow && x.pass === p);
+      if (isOwner) {
+        state.loggedIn = true;
+        state.currentUser = { role: 'OWNER', label: state.auth.ownerEmail || state.auth.user };
+        saveState();
+        $('login-error').classList.add('hidden');
+        showDashboard();
+      } else if (approved) {
+        state.loggedIn = true;
+        state.currentUser = { role: 'USER', label: approved.email };
+        saveState();
+        $('login-error').classList.add('hidden');
+        showDashboard();
+      } else {
+        const ownerRef = state.auth.ownerEmail ? ` (${state.auth.ownerEmail})` : '';
+        $('login-error').textContent = `Not authorized or wrong password. Ask the app owner${ownerRef} to approve your email.`;
+        $('login-error').classList.remove('hidden');
+      }
+    });
+
+    // Login Mode Tabs (Admin vs User Email OTP)
+    $('tab-login-admin').addEventListener('click', () => {
+      $('tab-login-admin').className = 'py-1.5 rounded-lg bg-amber-500 text-slate-950';
+      $('tab-login-otp').className = 'py-1.5 rounded-lg text-slate-300 hover:bg-slate-800';
+      $('login-form').classList.remove('hidden');
+      $('otp-login-panel').classList.add('hidden');
+    });
+    $('tab-login-otp').addEventListener('click', () => {
+      $('tab-login-otp').className = 'py-1.5 rounded-lg bg-amber-500 text-slate-950';
+      $('tab-login-admin').className = 'py-1.5 rounded-lg text-slate-300 hover:bg-slate-800';
+      $('login-form').classList.add('hidden');
+      $('otp-login-panel').classList.remove('hidden');
+    });
+
+    let activeOtpReq = null;
+    $('btn-request-otp').addEventListener('click', async () => {
+      const name = $('otp-user-name').value.trim();
+      const contact = $('otp-user-contact').value.trim();
+      const errBox = $('otp-error');
+      errBox.classList.add('hidden');
+      if (!$('otp-data-consent').checked) {
+        errBox.textContent = 'Please accept the phone data, GPS & storage permission checkbox first.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (!name || !contact) {
+        errBox.textContent = 'Enter both your Name and Email/Mobile.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const exp = Date.now() + 10 * 60 * 1000;
+      activeOtpReq = { name, contact, code, exp };
+      state.pendingOtps = (state.pendingOtps || []).filter((o) => o.exp > Date.now());
+      state.pendingOtps.push(activeOtpReq);
+      saveState();
+
+      // Send OTP via Firebase (if connected) so owner sees it inside Settings
+      const fb = getFirebaseBase();
+      if (fb) {
+        try {
+          await fetch(`${fb}/fleettrack_auth/pendingOtps/${Date.now()}.json`, {
+            method: 'PUT',
+            body: JSON.stringify(activeOtpReq)
+          });
+        } catch (e) {}
+      }
+
+      // Send OTP via EmailJS directly to Owner Email (if configured)
+      let emailed = false;
+      const sid = (state.settings.emailjsServiceId || '').trim();
+      const tid = (state.settings.emailjsTemplateId || '').trim();
+      const pkey = (state.settings.emailjsPublicKey || '').trim();
+      const ownerEmail = (state.auth.ownerEmail || '').trim();
+      if (sid && tid && pkey && ownerEmail) {
+        try {
+          const res = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              service_id: sid,
+              template_id: tid,
+              user_id: pkey,
+              template_params: {
+                to_email: ownerEmail,
+                user_name: name,
+                user_contact: contact,
+                otp_code: code
+              }
+            })
+          });
+          emailed = res.ok;
+        } catch (e) {}
+      }
+
+      $('otp-verify-box').classList.remove('hidden');
+      $('otp-status-msg').textContent = emailed
+        ? `OTP sent to owner email (${ownerEmail}). Enter the 6-digit code below.`
+        : `OTP generated & valid for 10 min. Ask the owner${ownerEmail ? ' (' + ownerEmail + ')' : ''} for the OTP from their Settings → Pending OTPs.`;
+      showToast(emailed ? 'OTP emailed to owner!' : 'OTP request created!');
+    });
+
+    $('btn-verify-otp').addEventListener('click', () => {
+      const entered = $('otp-code-input').value.trim();
+      const errBox = $('otp-error');
+      errBox.classList.add('hidden');
+      if (!activeOtpReq || Date.now() > activeOtpReq.exp) {
+        errBox.textContent = 'OTP expired or not requested. Tap "Send OTP to Owner Email" again.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      if (entered !== activeOtpReq.code) {
+        errBox.textContent = 'Incorrect OTP. Please confirm the 6-digit code with the owner.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      state.loggedIn = true;
+      state.currentUser = { role: 'OTP_USER', label: `${activeOtpReq.name} (${activeOtpReq.contact})` };
+      state.pendingOtps = (state.pendingOtps || []).filter((o) => o.code !== activeOtpReq.code);
+      saveState();
+      // Request device permissions gently upon first verified entry
+      requestGpsPermission();
+      requestStoragePermission();
+      showDashboard();
+      showToast(`Welcome ${activeOtpReq.name}! Data stays on your phone.`);
+    });
+
+    $('btn-save-ejs').addEventListener('click', () => {
+      state.settings.emailjsServiceId = $('set-ejs-service').value.trim();
+      state.settings.emailjsTemplateId = $('set-ejs-template').value.trim();
+      state.settings.emailjsPublicKey = $('set-ejs-key').value.trim();
+      saveState();
+      showToast('Email OTP (EmailJS) settings saved!');
+    });
+
+    $('btn-logout').addEventListener('click', () => {
+      state.loggedIn = false;
+      saveState();
+      clearInterval(firebasePollTimer);
+      stopReplay();
+      dismissAlarm();
+      $('app-screen').classList.add('hidden');
+      $('login-screen').classList.remove('hidden');
+    });
+
+    document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    $('btn-toggle-all-live').addEventListener('click', () => {
+      state.showAllLive = !state.showAllLive;
+      saveState();
+      renderAll();
+      showToast(state.showAllLive ? 'Showing ALL live tippers on one map.' : 'Showing selected tipper route only.');
+    });
+    document.querySelectorAll('.map-layer-btn').forEach((b) => b.addEventListener('click', () => setMapLayer(b.dataset.layer)));
+
+    // Geofence & Source/Destination controls
+    $('btn-mode-source').addEventListener('click', () => setMapPickMode(mapPickMode === 'source' ? null : 'source'));
+    $('btn-mode-dest').addEventListener('click', () => setMapPickMode(mapPickMode === 'dest' ? null : 'dest'));
+    $('btn-mode-circle').addEventListener('click', () => setMapPickMode(mapPickMode === 'circle' ? null : 'circle'));
+    $('btn-clear-geo').addEventListener('click', () => {
+      state.geofence = { source: null, destination: null, circle: null };
+      $('inp-source-name').value = '';
+      $('inp-dest-name').value = '';
+      state.tippers.forEach(recomputeTipperMetrics);
+      saveState();
+      renderAll();
+      showToast('Source, Destination & Circle cleared.');
+    });
+    $('inp-geo-radius').addEventListener('input', (e) => {
+      const r = Number(e.target.value) || 1500;
+      $('geo-radius-val').textContent = `${r}m`;
+      if (state.geofence.circle) {
+        state.geofence.circle.radiusM = r;
+        state.tippers.forEach(recomputeTipperMetrics);
+        saveState();
+        renderAll();
+      }
+    });
+    $('inp-source-name').addEventListener('change', (e) => {
+      if (state.geofence.source) { state.geofence.source.name = e.target.value.trim() || 'Source'; saveState(); renderAll(); }
+    });
+    $('inp-dest-name').addEventListener('change', (e) => {
+      if (state.geofence.destination) { state.geofence.destination.name = e.target.value.trim() || 'Destination'; saveState(); renderAll(); }
+    });
+
+    $('add-tipper-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const contract = $('inp-contract').value.trim();
+      const tipperNo = $('inp-tipper').value.trim().toUpperCase();
+      if (!contract || !tipperNo) return;
+      const id = `${sanitizeKey(contract)}__${sanitizeKey(tipperNo)}`;
+      if (state.tippers.some((t) => t.id === id)) {
+        showToast('That Contract & Tipper No. is already added.');
+        return;
+      }
+      state.tippers.push({
+        id, contract, tipperNo,
+        points: [], idleStops: [], totalKm: 0, totalTimeMs: 0, idleMs: 0, avgSpeed: 0, status: 'WAITING', lastUpdate: null
+      });
+      state.selectedId = id;
+      $('inp-tipper').value = '';
+      saveState();
+      renderAll();
+      showToast(`Added ${contract} | ${tipperNo}`);
+    });
+
+    $('btn-clear-all').addEventListener('click', () => {
+      if (state.tippers.length === 0) return;
+      openConfirm('Clear All Tippers', 'Delete all added contracts, tippers, and GPS routes?', () => {
+        state.tippers = [];
+        state.selectedId = null;
+        state.contractFilter = 'ALL';
+        saveState();
+        renderAll();
+        showToast('Fleet cleared.');
+      });
+    });
+
+    $('btn-share-link').addEventListener('click', () => {
+      if (!state.selectedId) { showToast('Add and select a tipper first.'); return; }
+      openShareModal(state.selectedId);
+    });
+
+    $('btn-close-modal').addEventListener('click', () => $('share-modal').classList.add('hidden'));
+    $('btn-modal-copy').addEventListener('click', () => copyText($('modal-share-url').value, 'Driver GPS link copied!'));
+    $('btn-modal-preview').addEventListener('click', () => {
+      const t = state.tippers.find((x) => x.id === state.selectedId);
+      if (!t) return;
+      $('share-modal').classList.add('hidden');
+      enterDriverMode({ contract: t.contract, tipperNo: t.tipperNo, db: getFirebaseBase() });
+    });
+
+    $('btn-drv-start').addEventListener('click', startDriverTracking);
+    $('btn-drv-stop').addEventListener('click', stopDriverTracking);
+    $('btn-drv-back').addEventListener('click', () => {
+      stopDriverTracking();
+      if (state.loggedIn) showDashboard();
+      else { $('driver-screen').classList.add('hidden'); $('login-screen').classList.remove('hidden'); }
+    });
+
+    $('btn-track-my-gps').addEventListener('click', () => {
+      const t = state.tippers.find((x) => x.id === state.selectedId);
+      if (!t) { showToast('Add and select a tipper first.'); return; }
+      if (!navigator.geolocation) { showToast('GPS not supported on this browser.'); return; }
+      $('btn-track-my-gps').classList.add('hidden');
+      $('btn-stop-my-gps').classList.remove('hidden');
+      showToast(`Live GPS started for ${t.tipperNo}`);
+      localWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude: lat, longitude: lng, accuracy: acc, speed } = pos.coords;
+          addGpsPointToTipper(t.id, { lat, lng, ts: pos.timestamp || Date.now(), speed: speed ? speed * 3.6 : 0, acc: Math.round(acc || 0) }, false);
+        },
+        (err) => showToast('GPS error: ' + err.message),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+      );
+    });
+
+    $('btn-stop-my-gps').addEventListener('click', () => {
+      if (localWatchId !== null) { navigator.geolocation.clearWatch(localWatchId); localWatchId = null; }
+      $('btn-stop-my-gps').classList.add('hidden');
+      $('btn-track-my-gps').classList.remove('hidden');
+      showToast('GPS tracking stopped.');
+    });
+
+    $('btn-go-replay').addEventListener('click', () => switchTab('replay'));
+    $('btn-sel-kml').addEventListener('click', () => {
+      const t = state.tippers.find((x) => x.id === state.selectedId);
+      if (!t) { showToast('Add and select a tipper first.'); return; }
+      downloadKml([t], `${sanitizeKey(t.contract)}-${sanitizeKey(t.tipperNo)}.kml`);
+    });
+    $('btn-export-kml-all').addEventListener('click', () => {
+      downloadKml(state.tippers, `fleettrack-all-routes-${new Date().toISOString().slice(0,10)}.kml`);
+    });
+    $('btn-simulate').addEventListener('click', simulateTrip);
+
+    // Live Status Modal buttons
+    $('btn-close-lsm').addEventListener('click', () => $('live-status-modal').classList.add('hidden'));
+    $('btn-lsm-map').addEventListener('click', () => {
+      if (lsmActiveId) state.selectedId = lsmActiveId;
+      $('live-status-modal').classList.add('hidden');
+      switchTab('fleet');
+    });
+    $('btn-lsm-kml').addEventListener('click', () => {
+      const t = state.tippers.find((x) => x.id === lsmActiveId);
+      if (t) downloadKml([t], `${sanitizeKey(t.contract)}-${sanitizeKey(t.tipperNo)}.kml`);
+    });
+    $('btn-lsm-share').addEventListener('click', () => {
+      $('live-status-modal').classList.add('hidden');
+      if (lsmActiveId) openShareModal(lsmActiveId);
+    });
+    $('btn-lsm-delete').addEventListener('click', () => {
+      const t = state.tippers.find((x) => x.id === lsmActiveId);
+      if (!t) return;
+      $('live-status-modal').classList.add('hidden');
+      openConfirm('Delete Tipper', `Delete ${t.contract} | ${t.tipperNo} and all its GPS history?`, () => {
+        state.tippers = state.tippers.filter((x) => x.id !== t.id);
+        if (state.selectedId === t.id) state.selectedId = state.tippers[0]?.id || null;
+        saveState();
+        renderAll();
+        showToast('Tipper deleted.');
+      });
+    });
+
+    // Permissions buttons
+    $('btn-enable-notif-banner').addEventListener('click', requestNotificationPermission);
+    $('btn-req-notif').addEventListener('click', requestNotificationPermission);
+    $('btn-req-storage').addEventListener('click', requestStoragePermission);
+    $('btn-req-gps').addEventListener('click', requestGpsPermission);
+    $('set-share-hours').addEventListener('input', (e) => $('set-share-hours-val').textContent = `${e.target.value} hrs`);
+
+    // Replay controls
+    $('replay-tipper-select').addEventListener('change', () => { stopReplay(); replayIdx = 0; renderReplayState(); });
+    $('replay-scrubber').addEventListener('input', (e) => {
+      const t = state.tippers.find((x) => x.id === ($('replay-tipper-select').value || state.selectedId));
+      if (!t) return;
+      replayIdx = Number(e.target.value);
+      updateReplayFrame(t, replayIdx);
+    });
+    $('btn-rep-prev').addEventListener('click', () => {
+      const t = state.tippers.find((x) => x.id === ($('replay-tipper-select').value || state.selectedId));
+      if (!t || !t.points.length) return;
+      replayIdx = Math.max(0, replayIdx - 1);
+      updateReplayFrame(t, replayIdx);
+    });
+    $('btn-rep-next').addEventListener('click', () => {
+      const t = state.tippers.find((x) => x.id === ($('replay-tipper-select').value || state.selectedId));
+      if (!t || !t.points.length) return;
+      replayIdx = Math.min(t.points.length - 1, replayIdx + 1);
+      updateReplayFrame(t, replayIdx);
+    });
+    $('btn-rep-play').addEventListener('click', () => {
+      const t = state.tippers.find((x) => x.id === ($('replay-tipper-select').value || state.selectedId));
+      if (!t || t.points.length === 0) { showToast('No GPS points to replay yet.'); return; }
+      if (replayTimer) { stopReplay(); return; }
+      if (replayIdx >= t.points.length - 1) replayIdx = 0;
+      const spd = Number($('replay-speed').value) || 5;
+      $('btn-rep-play').innerHTML = '<i data-lucide="pause" class="w-4 h-4"></i><span>Pause</span>';
+      lucide.createIcons();
+      replayTimer = setInterval(() => {
+        if (replayIdx >= t.points.length - 1) { stopReplay(); return; }
+        replayIdx++;
+        updateReplayFrame(t, replayIdx);
+      }, Math.max(100, 1000 / spd));
+    });
+
+    // Export CSV & WhatsApp Summary
+    $('btn-export-csv').addEventListener('click', () => {
+      if (state.tippers.length === 0) { showToast('No data to export.'); return; }
+      const rows = [['Contract','TipperNo','TotalKM','TotalTime','AvgSpeedKmh','HaulingTime','IdleTime','IdleStops','GpsPoints','Status']];
+      state.tippers.forEach((t) => {
+        const haulMs = Math.max(0, t.haulingMs !== undefined ? t.haulingMs : ((t.totalTimeMs || 0) - (t.idleMs || 0)));
+        rows.push([t.contract, t.tipperNo, t.totalKm.toFixed(2), fmtDur(t.totalTimeMs), t.avgSpeed.toFixed(1), fmtDur(haulMs), fmtDur(t.idleMs), t.idleStops.length, t.points.length, t.status]);
+      });
+      const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `fleettrack-summary-${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      showToast('CSV summary exported.');
+    });
+
+    $('btn-copy-wa').addEventListener('click', () => {
+      if (state.tippers.length === 0) { showToast('No data to copy.'); return; }
+      const dateStr = new Date().toLocaleDateString('en-GB');
+      const lines = [`*FleetTrack GPS Summary (${dateStr})*`];
+      state.tippers.forEach((t) => {
+        const haulMs = Math.max(0, t.haulingMs !== undefined ? t.haulingMs : ((t.totalTimeMs || 0) - (t.idleMs || 0)));
+        lines.push(`• *${t.contract} | ${t.tipperNo}*: ${t.totalKm.toFixed(2)} km | Avg ${t.avgSpeed.toFixed(1)} km/h | Hauling ${fmtDur(haulMs)} | Idle ${fmtDur(t.idleMs)} (${t.idleStops.length} stops) | ${t.status}`);
+      });
+      copyText(lines.join('\n'), 'WhatsApp summary copied!');
+    });
+
+    // Settings
+    $('set-accuracy').addEventListener('input', (e) => $('set-accuracy-val').textContent = `${e.target.value} m`);
+    $('set-idle-min').addEventListener('input', (e) => $('set-idle-min-val').textContent = `${e.target.value} min`);
+    $('set-move-spd').addEventListener('input', (e) => $('set-move-spd-val').textContent = `${Number(e.target.value).toFixed(1)} km/h`);
+
+    $('btn-save-settings').addEventListener('click', () => {
+      state.settings.accuracyM = Number($('set-accuracy').value) || 5;
+      state.settings.idleThresholdMin = Number($('set-idle-min').value) || 10;
+      state.settings.moveSpeedKmh = Number($('set-move-spd').value) || 2;
+      state.settings.alarmSound = $('set-alarm-sound').checked;
+      state.settings.shareHours = Math.max(16, Number($('set-share-hours').value) || 18);
+      state.tippers.forEach(recomputeTipperMetrics);
+      saveState();
+      renderAll();
+      showToast('Settings saved & idle stops recalculated.');
+    });
+
+    $('btn-test-alarm').addEventListener('click', () => {
+      alarmMuted = false;
+      playBeep();
+      showToast('Idle alarm sound test played.');
+    });
+
+    $('btn-save-firebase').addEventListener('click', () => {
+      const pubUrl = $('set-public-url').value.trim();
+      if (pubUrl && !pubUrl.startsWith('https://')) { showToast('Public App URL must start with https://'); return; }
+      state.settings.publicUrl = pubUrl;
+      const url = $('set-firebase-url').value.trim().replace(/\/+$/, '');
+      if (url && !url.startsWith('https://')) { showToast('Firebase URL must start with https://'); return; }
+      state.settings.firebaseUrl = url;
+      saveState();
+      updateSyncStatus();
+      startFirebasePolling();
+      showToast(url ? 'Firebase connected!' : 'Firebase URL cleared.');
+    });
+
+    $('btn-clear-firebase').addEventListener('click', () => {
+      state.settings.firebaseUrl = '';
+      $('set-firebase-url').value = '';
+      clearInterval(firebasePollTimer);
+      saveState();
+      updateSyncStatus();
+      showToast('Disconnected from Firebase.');
+    });
+
+    $('btn-save-auth').addEventListener('click', () => {
+      const oe = $('set-owner-email').value.trim();
+      const u = $('set-auth-user').value.trim();
+      const p = $('set-auth-pass').value;
+      if (!u || !p) { showToast('Admin username and password cannot be empty.'); return; }
+      state.auth = { user: u, pass: p, ownerEmail: oe };
+      saveState();
+      syncApprovalsToFirebase();
+      showToast('Owner email & admin login saved!');
+    });
+
+    $('btn-add-approved-user').addEventListener('click', () => {
+      const name = $('inp-appr-name').value.trim();
+      const email = $('inp-appr-email').value.trim().toLowerCase();
+      const pass = $('inp-appr-pass').value;
+      if (!email || !pass) { showToast('Enter user email and password.'); return; }
+      if ((state.approvedUsers || []).some((x) => (x.email || '').toLowerCase() === email)) {
+        showToast('That email is already approved.');
+        return;
+      }
+      state.approvedUsers.push({ name: name || email, email, pass, addedAt: Date.now() });
+      $('inp-appr-name').value = '';
+      $('inp-appr-email').value = '';
+      $('inp-appr-pass').value = '';
+      saveState();
+      syncApprovalsToFirebase();
+      renderApprovedUsers();
+      showToast(`Approved access for ${email} (No OTP).`);
+    });
+
+    $('btn-backup-json').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `fleettrack-phone-backup-${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+      showToast('Phone backup downloaded.');
+    });
+
+    $('inp-restore-json').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}'));
+          if (!parsed || !Array.isArray(parsed.tippers)) { showToast('Invalid backup file.'); return; }
+          const base = defaultState();
+          state = {
+            ...base,
+            ...parsed,
+            auth: { ...base.auth, ...(parsed.auth || {}) },
+            settings: { ...base.settings, ...(parsed.settings || {}) },
+            geofence: { ...base.geofence, ...(parsed.geofence || {}) },
+            approvedUsers: Array.isArray(parsed.approvedUsers) ? parsed.approvedUsers : [],
+            loggedIn: true
+          };
+          saveState();
+          loadSettingsUI();
+          renderAll();
+          showToast('Phone backup restored successfully!');
+        } catch (err) {
+          showToast('Could not read backup JSON file.');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    $('btn-mute-alarm').addEventListener('click', () => { alarmMuted = true; showToast('Alarm sound muted.'); });
+    $('btn-dismiss-alarm').addEventListener('click', dismissAlarm);
+
+    $('confirm-cancel').addEventListener('click', () => { $('confirm-modal').classList.add('hidden'); confirmCallback = null; });
+    $('confirm-ok').addEventListener('click', () => {
+      $('confirm-modal').classList.add('hidden');
+      if (confirmCallback) { const fn = confirmCallback; confirmCallback = null; fn(); }
+    });
+  }
+
+  // BOOT
+  window.addEventListener('load', () => {
+    bindEvents();
+    lucide.createIcons();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'driver' && params.get('tipper')) {
+      enterDriverMode({
+        contract: params.get('contract') || 'Contract',
+        tipperNo: params.get('tipper'),
+        db: params.get('db') || '',
+        hrs: params.get('hrs') || '18',
+        exp: params.get('exp') || ''
+      });
+    } else if (state.loggedIn) {
+      showDashboard();
+    }
+  });
+})();
+</script>
+</body>
+</html>
