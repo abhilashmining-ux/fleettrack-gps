@@ -1340,8 +1340,12 @@
   function initMaps() {
     if (!liveMap && $('live-map')) {
       liveMap = L.map('live-map', { zoomControl: true }).setView(DEFAULT_CENTER, 12);
-      liveTile = L.tileLayer(ARCGIS_TILES.imagery, { maxZoom: 19, attribution: 'Esri' }).addTo(liveMap);
-      liveMap.on('click', (e) => {
+    , { maxZoom: 19, attribution: 'Esri' }).addTo(liveMap);
+ const googleHybrid = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'] });
+const googleStreets = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', { maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'] });
+liveTile = googleHybrid.addTo(liveMap);
+L.control.layers({ "Satellite + Roads": googleHybrid, "Road Map": googleStreets }).addTo(liveMap);
+     liveMap.on('click', (e) => {
         if (!mapPickMode) return;
         const { lat, lng } = e.latlng;
         if (mapPickMode === 'source') {
@@ -2857,6 +2861,168 @@
     }
   });
 })();
+<script>
+const TRACCAR_CONFIG = {
+  serverUrl: 'https://demo.traccar.org', // Change to demo2/demo3/demo4 if needed
+  email: 'YOUR_TRACCAR_EMAIL',
+  password: 'YOUR_TRACCAR_PASSWORD',
+  pollIntervalMs: 5000,
+  idleSpeedKmh: 2.0
+};
+
+const traccarMarkers = {};
+
+async function syncFromTraccar() {
+  const auth = 'Basic ' + btoa(`${TRACCAR_CONFIG.email}:${TRACCAR_CONFIG.password}`);
+  const headers = { 'Authorization': auth, 'Accept': 'application/json' };
+
+  try {
+    const [devRes, posRes] = await Promise.all([
+      fetch(`${TRACCAR_CONFIG.serverUrl}/api/devices`, { headers }),
+      fetch(`${TRACCAR_CONFIG.serverUrl}/api/positions`, { headers })
+    ]);
+    if (!devRes.ok || !posRes.ok) return;
+
+    const devices = await devRes.json();
+    const positions = await posRes.json();
+    const posMap = Object.fromEntries(positions.map(p => [p.deviceId, p]));
+
+    devices.forEach(device => {
+      const pos = posMap[device.id];
+      if (!pos || typeof liveMap === 'undefined' || !liveMap) return;
+
+      const speedKmh = +(pos.speed * 1.852).toFixed(1);
+      const status = device.status === 'offline' ? 'OFFLINE'
+        : speedKmh >= TRACCAR_CONFIG.idleSpeedKmh ? 'RUNNING' : 'IDLE';
+      const color = status === 'RUNNING' ? '#16a34a' : status === 'IDLE' ? '#f59e0b' : '#dc2626';
+      const label = `<b>${device.name}</b><br>Status: <span style="color:${color}">${status}</span><br>Speed: ${speedKmh} km/h`;
+
+      if (traccarMarkers[device.id]) {
+        traccarMarkers[device.id].setLatLng([pos.latitude, pos.longitude]).setPopupContent(label);
+      } else {
+        traccarMarkers[device.id] = L.circleMarker([pos.latitude, pos.longitude], {
+          radius: 8, fillColor: color, color: '#fff', weight: 2, fillOpacity: 0.9
+        }).addTo(liveMap).bindPopup(label);
+      }
+    });
+  } catch (err) {
+    console.warn('Traccar sync check:', err.message);
+  }
+}
+
+if (TRACCAR_CONFIG.email !== 'YOUR_TRACCAR_EMAIL') {
+  syncFromTraccar();
+  setInterval(syncFromTraccar, TRACCAR_CONFIG.pollIntervalMs);
+}
 </script>
+<script>
+const TRACCAR_CONFIG = {
+  serverUrl: 'https://demo.traccar.org', // Change to demo2/demo3/demo4 if needed
+  email: 'YOUR_TRACCAR_EMAIL',
+  password: 'YOUR_TRACCAR_PASSWORD',
+  pollIntervalMs: 5000,
+  idleSpeedKmh: 2.0
+};
+
+const traccarMarkers = {};
+
+async function syncFromTraccar() {
+  const auth = 'Basic ' + btoa(`${TRACCAR_CONFIG.email}:${TRACCAR_CONFIG.password}`);
+  const headers = { 'Authorization': auth, 'Accept': 'application/json' };
+
+  try {
+    const [devRes, posRes] = await Promise.all([
+      fetch(`${TRACCAR_CONFIG.serverUrl}/api/devices`, { headers }),
+      fetch(`${TRACCAR_CONFIG.serverUrl}/api/positions`, { headers })
+    ]);
+    if (!devRes.ok || !posRes.ok) return;
+
+    const devices = await devRes.json();
+    const positions = await posRes.json();
+    const posMap = Object.fromEntries(positions.map(p => [p.deviceId, p]));
+
+    devices.forEach(device => {
+      const pos = posMap[device.id];
+      if (!pos || typeof liveMap === 'undefined' || !liveMap) return;
+
+      const speedKmh = +(pos.speed * 1.852).toFixed(1);
+      const status = device.status === 'offline' ? 'OFFLINE'
+        : speedKmh >= TRACCAR_CONFIG.idleSpeedKmh ? 'RUNNING' : 'IDLE';
+      const color = status === 'RUNNING' ? '#16a34a' : status === 'IDLE' ? '#f59e0b' : '#dc2626';
+      const label = `<b>${device.name}</b><br>Status: <span style="color:${color}">${status}</span><br>Speed: ${speedKmh} km/h`;
+
+      if (traccarMarkers[device.id]) {
+        traccarMarkers[device.id].setLatLng([pos.latitude, pos.longitude]).setPopupContent(label);
+      } else {
+        traccarMarkers[device.id] = L.circleMarker([pos.latitude, pos.longitude], {
+          radius: 8, fillColor: color, color: '#fff', weight: 2, fillOpacity: 0.9
+        }).addTo(liveMap).bindPopup(label);
+      }
+    });
+  } catch (err) {
+    console.warn('Traccar sync check:', err.message);
+  }
+}
+
+if (TRACCAR_CONFIG.email !== 'YOUR_TRACCAR_EMAIL') {
+  syncFromTraccar();
+  setInterval(syncFromTraccar, TRACCAR_CONFIG.pollIntervalMs);
+}
+</script>
+<script>
+const TRACCAR_CONFIG = {
+  serverUrl: 'https://demo.traccar.org', // Change to demo2/demo3/demo4 if needed
+  email: 'YOUR_TRACCAR_EMAIL',
+  password: 'YOUR_TRACCAR_PASSWORD',
+  pollIntervalMs: 5000,
+  idleSpeedKmh: 2.0
+};
+
+const traccarMarkers = {};
+
+async function syncFromTraccar() {
+  const auth = 'Basic ' + btoa(`${TRACCAR_CONFIG.email}:${TRACCAR_CONFIG.password}`);
+  const headers = { 'Authorization': auth, 'Accept': 'application/json' };
+
+  try {
+    const [devRes, posRes] = await Promise.all([
+      fetch(`${TRACCAR_CONFIG.serverUrl}/api/devices`, { headers }),
+      fetch(`${TRACCAR_CONFIG.serverUrl}/api/positions`, { headers })
+    ]);
+    if (!devRes.ok || !posRes.ok) return;
+
+    const devices = await devRes.json();
+    const positions = await posRes.json();
+    const posMap = Object.fromEntries(positions.map(p => [p.deviceId, p]));
+
+    devices.forEach(device => {
+      const pos = posMap[device.id];
+      if (!pos || typeof liveMap === 'undefined' || !liveMap) return;
+
+      const speedKmh = +(pos.speed * 1.852).toFixed(1);
+      const status = device.status === 'offline' ? 'OFFLINE'
+        : speedKmh >= TRACCAR_CONFIG.idleSpeedKmh ? 'RUNNING' : 'IDLE';
+      const color = status === 'RUNNING' ? '#16a34a' : status === 'IDLE' ? '#f59e0b' : '#dc2626';
+      const label = `<b>${device.name}</b><br>Status: <span style="color:${color}">${status}</span><br>Speed: ${speedKmh} km/h`;
+
+      if (traccarMarkers[device.id]) {
+        traccarMarkers[device.id].setLatLng([pos.latitude, pos.longitude]).setPopupContent(label);
+      } else {
+        traccarMarkers[device.id] = L.circleMarker([pos.latitude, pos.longitude], {
+          radius: 8, fillColor: color, color: '#fff', weight: 2, fillOpacity: 0.9
+        }).addTo(liveMap).bindPopup(label);
+      }
+    });
+  } catch (err) {
+    console.warn('Traccar sync check:', err.message);
+  }
+}
+
+if (TRACCAR_CONFIG.email !== 'YOUR_TRACCAR_EMAIL') {
+  syncFromTraccar();
+  setInterval(syncFromTraccar, TRACCAR_CONFIG.pollIntervalMs);
+}
+</script>
+
 </body>
 </html>
